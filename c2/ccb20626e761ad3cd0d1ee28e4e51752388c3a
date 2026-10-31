@@ -1,0 +1,24 @@
+.github/actions/changed-scheduled-inputs/check.cjs
+  s_10bc94d001be49::t_573c8bd1187c45 23,50-56
+  s_10bc94d001be49::t_4bf41447dfab6f 24-48
+.github/actions/changed-scheduled-inputs/check.test.cjs
+  s_10bc94d001be49::t_2355df1ab05b87 1-24
+.github/workflows/test-actions.yml
+  s_10bc94d001be49::t_01fa85005ba213 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2ccb20626e761ad3cd0d1ee28e4e51752388c3a",
+  "prompts": {},
+  "sessions": {
+    "s_10bc94d001be49": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a11f62-2c55-7051-a677-585a21b42fb4",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
