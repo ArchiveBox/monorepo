@@ -1,0 +1,19 @@
+.github/actions/setup-squid/action.yml
+  s_02e748cb09fbd4::t_f16b8f9a1dffdd 64-70,78-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db5cad0e622fce387c927f5e9c8c6b2580ef003e",
+  "prompts": {},
+  "sessions": {
+    "s_02e748cb09fbd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20f15-3455-7a71-9954-84b4e51eec05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
