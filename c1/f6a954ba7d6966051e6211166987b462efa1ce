@@ -1,0 +1,21 @@
+.github/ci-proxy/run-isolated.mjs
+  s_02e748cb09fbd4::t_0a573938ae360c 68,75,77-83,85
+.github/workflows/squid-canary.yml
+  s_02e748cb09fbd4::t_86112546045a56 110,112-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1f6a954ba7d6966051e6211166987b462efa1ce",
+  "prompts": {},
+  "sessions": {
+    "s_02e748cb09fbd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20f15-3455-7a71-9954-84b4e51eec05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
