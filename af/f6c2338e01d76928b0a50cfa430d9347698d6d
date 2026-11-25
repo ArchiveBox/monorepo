@@ -1,0 +1,22 @@
+.github/ci-proxy/replay_cache.py
+  s_02e748cb09fbd4::t_2616d8bda6faa5 163-164
+  s_02e748cb09fbd4::t_fa4e7760c4c224 82,86,96-101,154,157-162,165-166,289,302-307,311-312,371-391,393-398,455-457,462-463,570,575,578
+  s_02e748cb09fbd4::t_fde5047709f1c2 39,169-174,353-355,364-368,442-446,543-552
+  s_02e748cb09fbd4::t_eb35bd8d0d9212 167-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aff6c2338e01d76928b0a50cfa430d9347698d6d",
+  "prompts": {},
+  "sessions": {
+    "s_02e748cb09fbd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20f15-3455-7a71-9954-84b4e51eec05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
