@@ -1,0 +1,26 @@
+.github/ci-proxy/replay_cache.py
+  s_02e748cb09fbd4::t_6445040dca6d76 1-103,109-238,248-375,379-396
+  s_02e748cb09fbd4::t_8cedbaeec39eb0 104-108,239-247,376-378
+  s_02e748cb09fbd4::t_581562eab4e4b5 397-398
+.github/ci-proxy/egress.nft
+  s_02e748cb09fbd4::t_909e78af0b712f 1-24
+.github/workflows/squid-canary.yml
+  s_02e748cb09fbd4::t_bd0a13d13eda44 10-13,41-55,58
+  s_02e748cb09fbd4::t_c913cd77fe3a8a 1,26,63,81,126-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acef946615db02aa6f64531892d12ce3309a6c6c",
+  "prompts": {},
+  "sessions": {
+    "s_02e748cb09fbd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20f15-3455-7a71-9954-84b4e51eec05",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
