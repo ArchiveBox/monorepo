@@ -1,0 +1,14 @@
+.github/ci-proxy/replay_cache.py
+  h_923c208e183a7b 147-148,182-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3159a900898123bdca4ce5994f389c448c5a8a46",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
