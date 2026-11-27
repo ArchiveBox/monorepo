@@ -1,0 +1,19 @@
+.gitignore
+  s_10554c5ae741b6::t_4e72ce3148cc0a 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c25c6f6c04c03b10b81b22deec844fcd83343654",
+  "prompts": {},
+  "sessions": {
+    "s_10554c5ae741b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21719-9eb2-7231-840a-943aef43c067",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
