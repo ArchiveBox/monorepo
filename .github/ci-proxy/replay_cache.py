@@ -172,7 +172,13 @@ def replay_expiry(method, status, headers, expires):
     # Cache public downloads independently of the control requests that issue
     # short-lived credentials. Replaying the latter past expiry breaks even
     # otherwise cacheable downloads.
-    if "no-store" in {item.strip().lower() for item in headers.get("cache-control", "").split(",")}:
+    directives = {item.partition("=")[0].strip().lower() for item in headers.get("cache-control", "").split(",")}
+    # Private responses that establish a session must reach the origin again.
+    # Replaying OneDrive's entry redirect and HTML reissues expired cookies and
+    # embedded credentials, so its otherwise public file download returns 401.
+    if "private" in directives and "set-cookie" in headers:
+        return 0
+    if "no-store" in directives:
         if method not in ("GET", "HEAD") or status >= 400:
             return 0
         # Some export entry pages use an explicit past Expires value rather
