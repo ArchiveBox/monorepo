@@ -1,0 +1,31 @@
+.github/ci-proxy/replay_cache.py
+  s_e992494a266dfb::t_43e09bfe88631d 28-30
+  s_e992494a266dfb::t_6f7117ecf94ce5 31
+  s_d49f6a1e470656::t_d2639aeb90ee61 22,355-395,495,542,571
+.github/ci-proxy/tailscale.rules
+  s_e992494a266dfb::t_43e09bfe88631d 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01009913e0ce50a24f43f5c7d4c20d0b8f6f1afa",
+  "prompts": {},
+  "sessions": {
+    "s_d49f6a1e470656": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b26-a38f-7033-8011-94b00e87fe19",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_e992494a266dfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b00-614e-76e3-8c96-eb0b6a9dc69d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
