@@ -10,3 +10,19 @@ RUN server=/usr/local/lib/python3.15/site-packages/mitmproxy/proxy/server.py \
     && test "$(grep -c 'self.tls.bio_read(65535)' "$tls")" = 1 \
     && sed -i 's/data = await reader.read(65535)/data = await reader.read(1048576)/' "$server" \
     && sed -i 's/self.tls.bio_read(65535)/self.tls.bio_read(1048576)/' "$tls"
+
+# mitmproxy reuses the CA's RSA key for every leaf certificate and handshake.
+# Keep the existing CA and its signatures, but use an ephemeral P-256 leaf key
+# so concurrent clients do not queue behind RSA signing on the event loop.
+RUN certs=/usr/local/lib/python3.15/site-packages/mitmproxy/certs.py \
+    && test "$(grep -Fxc '    crl_url: str | None = None,' "$certs")" = 1 \
+    && test "$(grep -Fxc '    builder = builder.public_key(cacert.public_key())' "$certs")" = 1 \
+    && test "$(grep -Fxc '        self.default_privatekey = default_privatekey' "$certs")" = 1 \
+    && test "$(grep -Fxc '                    crl_url,' "$certs")" = 1 \
+    && test "$(grep -Fxc '                privatekey=self.default_privatekey,' "$certs")" = 1 \
+    && sed -i \
+        -e 's/^    crl_url: str | None = None,$/&\n    publickey: ec.EllipticCurvePublicKey | None = None,/' \
+        -e 's/builder.public_key(cacert.public_key())/builder.public_key(publickey or cacert.public_key())/' \
+        -e 's/^        self.default_privatekey = default_privatekey$/&\n        self.default_leafkey = ec.generate_private_key(ec.SECP256R1())/' \
+        -e 's/^                    crl_url,$/&\n                    publickey=self.default_leafkey.public_key(),/' \
+        -e 's/privatekey=self.default_privatekey,/privatekey=self.default_leafkey,/' "$certs"
