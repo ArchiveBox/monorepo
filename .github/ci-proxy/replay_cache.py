@@ -22,7 +22,7 @@ from mitmproxy import http
 from mitmproxy.net.http.http1 import assemble_response_head
 
 LOG = logging.getLogger(__name__)
-DEFAULT_CACHE_TTL = 72 * 60 * 60
+DEFAULT_CACHE_TTL = int(os.environ.get("PROXY_CACHE_TTL", str(72 * 60 * 60)))
 MIN_COOKIE_FREE_FRESHNESS = 24 * 60 * 60
 BUFFER_SIZE = 4 * 1024 * 1024
 # Keep small responses inline to avoid a second connection per hit, but stream
@@ -32,7 +32,7 @@ INLINE_RESPONSE_LIMIT = 256 * 1024
 RELAY_SEND_BUFFER = 128 * 1024
 MAX_BUFFERED_REQUEST = 32 * 1024 * 1024
 MAX_OBJECT = 1024 * 1024 * 1024
-CACHE_SIZE = 100_000_000_000
+CACHE_SIZE = int(os.environ.get("PROXY_CACHE_SIZE", "100000000000"))
 CLIENT_NETS = tuple(
     ipaddress.ip_network(value)
     for value in ("127.0.0.0/8", "192.168.0.0/23", "172.16.0.0/16", "100.64.0.0/10", "::1/128")
