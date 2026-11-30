@@ -573,7 +573,12 @@ class ReplayCache:
         # same repository generation. Independent replay lifetimes can mix old
         # manifests with new Packages files and fail signature/hash validation.
         # Hash-addressed indexes and package archives remain safe to replay.
-        if "/dists/" in path and "/by-hash/" not in path:
+        # PyPI indexes are also never replayed. Bypass before joining pending
+        # requests so concurrent installers do not wait for an origin response
+        # that cannot satisfy them, then all start another upstream handshake.
+        if ("/dists/" in path and "/by-hash/" not in path) or (
+            flow.request.host.lower() == "pypi.org" and path.startswith("/simple/")
+        ):
             if self.replay_only(flow.client_conn):
                 self.refuse_replay_miss(flow)
             return
