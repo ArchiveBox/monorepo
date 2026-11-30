@@ -15,18 +15,20 @@ import time
 import uuid
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 from urllib.parse import parse_qsl, urlsplit
 
 from mitmproxy import http
+from mitmproxy.net.http.http1 import assemble_response_head
 
 LOG = logging.getLogger(__name__)
 DEFAULT_CACHE_TTL = 72 * 60 * 60
 MIN_COOKIE_FREE_FRESHNESS = 24 * 60 * 60
 BUFFER_SIZE = 4 * 1024 * 1024
-INLINE_RESPONSE_LIMIT = 256 * 1024
+# Package indexes and small wheels fit in the existing buffer. Replaying them
+# inline avoids a second HTTP connection and its scheduling overhead per hit;
+# larger archives still stream without retaining their bodies in memory.
+INLINE_RESPONSE_LIMIT = BUFFER_SIZE
 RELAY_SEND_BUFFER = 128 * 1024
 MAX_BUFFERED_REQUEST = 32 * 1024 * 1024
 MAX_OBJECT = 1024 * 1024 * 1024
@@ -310,18 +312,6 @@ def result(flow: http.HTTPFlow, outcome: str) -> None:
     LOG.info("proxy_cache %s", json.dumps(summary, separators=(",", ":")))
 
 
-class RelayServer(ThreadingHTTPServer):
-    def get_request(self):
-        conn, address = super().get_request()
-        try:
-            # Large cache hits use loopback, so each connection needs only a small send queue.
-            conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, RELAY_SEND_BUFFER)
-        except OSError:
-            conn.close()
-            raise
-        return conn, address
-
-
 class ReplayCache:
     def running(self) -> None:
         self.replay_port = int(os.environ.get("PROXY_REPLAY_PORT", "0"))
@@ -362,39 +352,48 @@ class ReplayCache:
                 except FileNotFoundError:
                     pass
         self.evict(int(time.time()), 0)
-        self.relay = RelayServer(("127.0.0.1", 0), self.make_relay_handler())
-        Thread(target=self.relay.serve_forever, daemon=True).start()
+        # mitmproxy reloads running() synchronously. Bind the address now and
+        # await listener startup in request() before a cache hit uses it.
+        relay_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        relay_socket.bind(("127.0.0.1", 0))
+        self.relay_address = relay_socket.getsockname()
+        self.relay = asyncio.get_running_loop().create_task(asyncio.start_server(self.serve_relay, sock=relay_socket))
 
-    def make_relay_handler(self):
-        cache = self
-
-        class Relay(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def log_message(self, format, *args):
+    async def serve_relay(self, reader, writer):
+        try:
+            # These are single-use internal requests created by lookup(). Keep
+            # the bounded send queue, but avoid a blocking thread per download
+            # contending with mitmproxy's event loop for the Python GIL.
+            writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, RELAY_SEND_BUFFER)
+            head = await reader.readuntil(b"\r\n\r\n")
+            method, path, _ = head.split(b"\r\n", 1)[0].split(b" ", 2)
+            entry = self.relays.pop(path.decode("ascii"), None) if method == b"GET" else None
+            if entry is None:
+                response = http.Response.make(404, b"")
+                response.headers["Connection"] = "close"
+                writer.write(assemble_response_head(response))
+                await writer.drain()
+                return
+            body, status, reason, fields, size = entry
+            with body:
+                response = http.Response.make(status)
+                response.reason = reason
+                response.headers = http.Headers([(k.encode("latin-1"), v.encode("latin-1")) for k, v in fields])
+                response.headers["Content-Length"] = str(size)
+                writer.write(assemble_response_head(response))
+                await writer.drain()
+                # Native sendfile keeps large responses out of Python memory;
+                # awaiting socket readiness preserves backpressure and lets
+                # other clients make progress on this same event loop.
+                await asyncio.get_running_loop().sendfile(writer.transport, body, offset=body.tell(), count=size)
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except ConnectionError:
                 pass
-
-            def do_GET(self):
-                # Replay tokens are single-use; do not retain an idle loopback worker.
-                self.close_connection = True
-                entry = cache.relays.pop(self.path, None)
-                if entry is None:
-                    self.send_error(404)
-                    return
-                body, status, reason, fields, size = entry
-                with body:
-                    self.send_response_only(status, reason)
-                    for name, value in fields:
-                        if name != "content-length":
-                            self.send_header(name, value)
-                    self.send_header("Content-Length", str(size))
-                    self.end_headers()
-                    try:
-                        self.connection.sendfile(body, offset=body.tell(), count=size)
-                    except (BrokenPipeError, ConnectionResetError):
-                        pass
-
-        return Relay
 
     def discard(self, key, name, size):
         self.db.execute("DELETE FROM entries WHERE key=?", (key,))
@@ -493,7 +492,7 @@ class ReplayCache:
             endpoint = "/" + uuid.uuid4().hex
             self.relays[endpoint] = (body, status, reason, fields, size)
             flow.metadata["relay"] = endpoint
-            flow.request = http.Request.make("GET", f"http://127.0.0.1:{self.relay.server_port}{endpoint}")
+            flow.request = http.Request.make("GET", f"http://127.0.0.1:{self.relay_address[1]}{endpoint}")
         if now - used >= 60:
             self.db.execute("UPDATE entries SET used=? WHERE key=?", (now, key))
         flow.metadata["hit"] = True
@@ -540,7 +539,7 @@ class ReplayCache:
 
     def server_connect(self, data) -> None:
         # Guard the socket as well as the HTTP request, including raw CONNECT traffic.
-        if self.replay_only(data.client) and data.server.address != ("127.0.0.1", self.relay.server_port):
+        if self.replay_only(data.client) and data.server.address != self.relay_address:
             data.server.error = "Upstream connections are disabled on the replay-only port."
 
     def http_connect(self, flow: http.HTTPFlow) -> None:
@@ -569,6 +568,7 @@ class ReplayCache:
             if self.replay_only(flow.client_conn):
                 self.refuse_replay_miss(flow)
             return
+        await self.relay
         key = fingerprint(flow.request)
         flow.metadata["cache_key"] = key
         flow.metadata["observation"] = {"key": key[:16], **observe(flow.request)}
