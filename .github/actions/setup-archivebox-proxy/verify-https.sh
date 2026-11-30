@@ -17,13 +17,13 @@ for attempt in 1 2 3 4; do
   status=${result%% *}
   # Numeric transport timings distinguish failed TCP, CONNECT, and TLS without
   # logging request headers, certificates, destination, or proxy credentials.
-  printf 'Squid attempt %d: curl=%d status=%s %s\n' "$attempt" "$code" "$status" "${result#* }"
+  printf 'archivebox-proxy attempt %d: curl=%d status=%s %s\n' "$attempt" "$code" "$status" "${result#* }"
   if (( code == 0 )); then
     if [[ "$status" == 200 ]]; then
-      echo 'Squid HTTPS check passed.'
+      echo 'archivebox-proxy HTTPS check passed.'
       exit 0
     fi
-    echo "::error title=Squid check failed::Expected HTTP 200 through Squid, got $status."
+    echo "::error title=archivebox-proxy check failed::Expected HTTP 200 through archivebox-proxy, got $status."
     exit 1
   fi
 
@@ -31,13 +31,13 @@ for attempt in 1 2 3 4; do
     7|28)
       if (( attempt < 4 )); then
         delay=$(( 1 + RANDOM % 3 ))
-        echo "Squid HTTPS attempt $attempt hit a transport error (curl $code); retrying in ${delay}s."
+        echo "archivebox-proxy HTTPS attempt $attempt hit a transport error (curl $code); retrying in ${delay}s."
         sleep "$delay"
         continue
       fi
       ;;
   esac
 
-  echo "::error title=Squid unavailable::Verified HTTPS through Squid failed (curl $code, attempt $attempt)."
+  echo "::error title=archivebox-proxy unavailable::Verified HTTPS through archivebox-proxy failed (curl $code, attempt $attempt)."
   exit "$code"
 done

@@ -48,7 +48,7 @@ main() {
     save)
       # Preserve old behavior for hostnames and other transports potentially
       # relying on MagicDNS. Only the existing IPv4 HTTP proxy needs this.
-      [[ "$SQUID_PROXY" =~ ^http://[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]+/?$ ]] || return 0
+      [[ "$ARCHIVEBOX_PROXY_URL" =~ ^http://[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]+/?$ ]] || return 0
       local saved
       saved="$(mktemp -d "$RUNNER_TEMP/macos-dns.XXXXXX")"
       read_config servers >"$saved/servers"

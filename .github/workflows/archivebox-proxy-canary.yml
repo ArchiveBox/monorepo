@@ -25,7 +25,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: squid-canary
+  group: archivebox-proxy-canary
   cancel-in-progress: false
 
 jobs:
@@ -40,10 +40,10 @@ jobs:
         include:
           - pool: GitHub-hosted
             labels: '["ubuntu-24.04"]'
-            proxy_variable: SQUID_TAILNET_URL
+            proxy_variable: ARCHIVEBOX_PROXY_TAILNET_URL
           - pool: ugNAS
             labels: '["self-hosted","ugnas-linux"]'
-            proxy_variable: SQUID_LAN_URL
+            proxy_variable: ARCHIVEBOX_PROXY_LAN_URL
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Select proxy endpoint
@@ -65,12 +65,12 @@ jobs:
           printf 'url=%s\n' "$DEFAULT_PROXY" >> "$GITHUB_OUTPUT"
 
       - name: Set up shared proxy
-        uses: ./.github/actions/setup-squid
+        uses: ./.github/actions/setup-archivebox-proxy
         with:
           proxy: ${{ steps.proxy.outputs.url }}
-          ca: ${{ vars.SQUID_CA }}
-          tailscale-client-id: ${{ vars.SQUID_TAILSCALE_CLIENT_ID }}
-          tailscale-audience: ${{ vars.SQUID_TAILSCALE_AUDIENCE }}
+          ca: ${{ vars.ARCHIVEBOX_PROXY_CA }}
+          tailscale-client-id: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_CLIENT_ID }}
+          tailscale-audience: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_AUDIENCE }}
 
       - name: Verify proxy certificates and egress
         shell: bash
@@ -79,13 +79,13 @@ jobs:
           timeout 5 openssl s_client -proxy "${HTTPS_PROXY#http://}" \
             -connect example.com:443 -servername example.com \
             -verify_hostname example.com -verify_return_error -x509_strict \
-            -CAfile "$SQUID_CA_CERT" -brief </dev/null
+            -CAfile "$ARCHIVEBOX_PROXY_CA_CERT" -brief </dev/null
 
           status="$(curl --disable --silent --show-error --noproxy '' \
             --proxy "$HTTP_PROXY" --max-time 5 --output /dev/null --write-out '%{http_code}' \
             http://169.254.169.254/)"
           if [[ "$status" != 403 ]]; then
-            echo "::error title=Squid egress check failed::Expected HTTP 403 for a link-local destination, got $status."
+            echo "::error title=archivebox-proxy egress check failed::Expected HTTP 403 for a link-local destination, got $status."
             exit 1
           fi
 
@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           temp="$(mktemp -d "$RUNNER_TEMP/proxy-replay.XXXXXX")"
           fetch=(curl --disable --silent --show-error --noproxy '' --proxy "$HTTPS_PROXY" \
-            --cacert "$SQUID_CA_CERT" --max-time 5)
+            --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --max-time 5)
           "${fetch[@]}" --fail https://example.com/ | grep -q 'Example Domain'
           for scheme in http https; do
             url="$scheme://httpbingo.org/post?replay-canary=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -130,7 +130,7 @@ jobs:
           START_AT: ${{ inputs.start_at }}
         run: |
           set -euo pipefail
-          temp="$(mktemp -d "$RUNNER_TEMP/squid-canary.XXXXXX")"
+          temp="$(mktemp -d "$RUNNER_TEMP/archivebox-proxy-canary.XXXXXX")"
           [[ "$START_AT" =~ ^[0-9]+$ ]]
           now="$(date +%s)"
           if (( START_AT > now )); then
@@ -145,7 +145,7 @@ jobs:
 
           fetch() {
             curl --fail --silent --show-error --location --noproxy '' \
-              --connect-timeout 10 --max-time 30 --proxy "$HTTPS_PROXY" --cacert "$SQUID_CA_CERT" \
+              --connect-timeout 10 --max-time 30 --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" \
               --output "$temp/$1" "$2"
           }
           printf 'Requests started at %s UTC\n' "$(date -u +%FT%T)"
@@ -182,7 +182,7 @@ jobs:
             printf 'url = "https://pypi.org/simple/atomicwrites/"\noutput = "%s/%s.json"\n' "$temp" "$n"
           done > "$temp/curl.conf"
           curl --parallel --parallel-max 128 --fail --silent --show-error --compressed \
-            --noproxy '' --proxy "$HTTPS_PROXY" --cacert "$SQUID_CA_CERT" --max-time 5 \
+            --noproxy '' --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --max-time 5 \
             --header 'Accept: application/vnd.pypi.simple.v1+json' --config "$temp/curl.conf" \
             --write-out '%{exitcode} %{http_code} %header{x-ci-cache}\n' > "$temp/results"
           test "$(grep -c '^0 200 BYPASS$' "$temp/results")" -eq 128
@@ -202,7 +202,7 @@ jobs:
 
           fetch() {
             curl --disable --fail --silent --show-error --noproxy '' \
-              --connect-timeout 5 --max-time 25 --proxy "$HTTPS_PROXY" --cacert "$SQUID_CA_CERT" \
+              --connect-timeout 5 --max-time 25 --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" \
               --header "Cookie: ci-replay=$3" --data-urlencode "body=$2" \
               --dump-header "$temp/$1.headers" --output "$temp/$1.json" "$url"
             jq -e --arg body "$2" '.form.body == [$body]' "$temp/$1.json" >/dev/null
@@ -262,7 +262,7 @@ jobs:
 
           # Use the native Puppeteer URL without adding a cache-busting query.
           curl --disable --http1.1 --fail --silent --show-error --noproxy '' \
-            --proxy "$HTTPS_PROXY" --cacert "$SQUID_CA_CERT" --connect-timeout 5 --max-time 160 \
+            --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --connect-timeout 5 --max-time 160 \
             --dump-header "$temp/headers" --output "$temp/chrome.zip" \
             --write-out 'status=%{http_code} bytes=%{size_download} first_byte=%{time_starttransfer}s total=%{time_total}s bytes_per_sec=%{speed_download}\n' \
             'https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/linux64/chrome-linux64.zip'

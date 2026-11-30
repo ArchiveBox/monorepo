@@ -1,11 +1,11 @@
-name: Set up Squid
-description: Verify and configure the shared Squid proxy for a CI job.
+name: Set up archivebox-proxy
+description: Verify and configure the shared archivebox-proxy proxy for a CI job.
 inputs:
   proxy:
-    description: HTTP URL of the Squid proxy.
+    description: HTTP URL of the archivebox-proxy proxy.
     required: true
   ca:
-    description: Public Squid CA certificate in PEM format.
+    description: Public archivebox-proxy CA certificate in PEM format.
     required: true
   tailscale-client-id:
     description: Tailscale federated identity for hosted runners.
@@ -25,14 +25,14 @@ runs:
   using: composite
   steps:
     # The upstream action overwrites Ethernet's DNS on macOS with MagicDNS.
-    # A numeric Squid peer does not need MagicDNS; keep the runner's DNS for
+    # A numeric archivebox-proxy peer does not need MagicDNS; keep the runner's DNS for
     # GitHub and other direct transports without widening the proxy bypass list.
     - id: macos-dns
-      name: Save hosted macOS DNS for numeric Squid peer
+      name: Save hosted macOS DNS for numeric archivebox-proxy peer
       if: runner.os == 'macOS' && runner.environment == 'github-hosted' && inputs.tailscale-client-id != ''
       shell: bash
       env:
-        SQUID_PROXY: ${{ inputs.proxy }}
+        ARCHIVEBOX_PROXY_URL: ${{ inputs.proxy }}
       run: bash "$GITHUB_ACTION_PATH/macos-dns.sh" save
 
     - id: proxy-peer
@@ -40,12 +40,12 @@ runs:
       if: runner.environment == 'github-hosted' && inputs.tailscale-client-id != ''
       shell: bash
       env:
-        SQUID_PROXY: ${{ inputs.proxy }}
+        ARCHIVEBOX_PROXY_URL: ${{ inputs.proxy }}
       run: |
         # tailscale up can succeed before the new runner is visible to the proxy peer.
-        if [[ "$SQUID_PROXY" =~ ^http://([a-zA-Z0-9._-]+):[0-9]+/?$ ]]; then
+        if [[ "$ARCHIVEBOX_PROXY_URL" =~ ^http://([a-zA-Z0-9._-]+):[0-9]+/?$ ]]; then
           printf 'host=%s\n' "${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
-        elif [[ "$SQUID_PROXY" =~ ^http://\[([0-9A-Fa-f:]+)\]:[0-9]+/?$ ]]; then
+        elif [[ "$ARCHIVEBOX_PROXY_URL" =~ ^http://\[([0-9A-Fa-f:]+)\]:[0-9]+/?$ ]]; then
           printf 'host=%s\n' "${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
         fi
 
@@ -55,7 +55,7 @@ runs:
       with:
         oauth-client-id: ${{ inputs.tailscale-client-id }}
         audience: ${{ inputs.tailscale-audience }}
-        tags: tag:squid-ci
+        tags: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_TAGS }}
         ping: ${{ steps.proxy-peer.outputs.host }}
         args: ${{ steps.macos-dns.outputs.tailscale-args }}
 
@@ -66,32 +66,32 @@ runs:
         DNS_STATE_DIR: ${{ steps.macos-dns.outputs.state }}
       run: bash "$GITHUB_ACTION_PATH/macos-dns.sh" restore
 
-    - name: Check Squid HTTPS access
+    - name: Check archivebox-proxy HTTPS access
       shell: bash
       env:
-        SQUID_PROXY: ${{ inputs.proxy }}
-        SQUID_CA: ${{ inputs.ca }}
+        ARCHIVEBOX_PROXY_URL: ${{ inputs.proxy }}
+        ARCHIVEBOX_PROXY_CA: ${{ inputs.ca }}
         REPLAY_TESTS: ${{ inputs.replay-tests }}
       run: |
         set -euo pipefail
-        if [[ -z "$SQUID_PROXY" || -z "$SQUID_CA" ]]; then
-          echo "::error title=Squid configuration missing::Set the runner pool's Squid URL and public CA certificate."
+        if [[ -z "$ARCHIVEBOX_PROXY_URL" || -z "$ARCHIVEBOX_PROXY_CA" ]]; then
+          echo "::error title=archivebox-proxy configuration missing::Set the runner pool's archivebox-proxy URL and public CA certificate."
           exit 1
         fi
 
-        temp="$(mktemp -d "$RUNNER_TEMP/squid.XXXXXX")"
-        printf '%s\n' "$SQUID_CA" >"$temp/ca.crt"
+        temp="$(mktemp -d "$RUNNER_TEMP/archivebox-proxy.XXXXXX")"
+        printf '%s\n' "$ARCHIVEBOX_PROXY_CA" >"$temp/ca.crt"
         # The proxy serves this endpoint locally, without relying on upstream availability.
-        bash "$GITHUB_ACTION_PATH/verify-https.sh" "$SQUID_PROXY" "$temp/ca.crt"
+        bash "$GITHUB_ACTION_PATH/verify-https.sh" "$ARCHIVEBOX_PROXY_URL" "$temp/ca.crt"
 
         if [[ "$REPLAY_TESTS" == true ]]; then
-          replay="${SQUID_PROXY%:*}:3129"
+          replay="${ARCHIVEBOX_PROXY_URL%:*}:3129"
           bash "$GITHUB_ACTION_PATH/verify-https.sh" "$replay" "$temp/ca.crt"
           printf 'CI_REPLAY_PROXY=%s\nCI_REPLAY_SANDBOX=%s\n' "$replay" \
             "$GITHUB_ACTION_PATH/../../ci-proxy/run-isolated.mjs" >> "$GITHUB_ENV"
         fi
 
-        # Retain public trust because HTTPS hosts outside Squid's SSL Bump list use their origin certificates.
+        # Retain public trust for origin certificates and direct HTTPS requests.
         system_ca="${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}"
         if [[ "$RUNNER_OS" == macOS && -z "${SSL_CERT_FILE:-}" ]]; then
           system_ca=/etc/ssl/cert.pem
@@ -132,15 +132,15 @@ runs:
         no_proxy="$direct${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
         {
           printf 'HTTP_PROXY=%s\nHTTPS_PROXY=%s\nhttp_proxy=%s\nhttps_proxy=%s\n' \
-            "$SQUID_PROXY" "$SQUID_PROXY" "$SQUID_PROXY" "$SQUID_PROXY"
+            "$ARCHIVEBOX_PROXY_URL" "$ARCHIVEBOX_PROXY_URL" "$ARCHIVEBOX_PROXY_URL" "$ARCHIVEBOX_PROXY_URL"
           printf 'NO_PROXY=%s\nno_proxy=%s\n' "$no_proxy" "$no_proxy"
           printf 'SSL_CERT_FILE=%s\nCURL_CA_BUNDLE=%s\nREQUESTS_CA_BUNDLE=%s\n' \
             "$temp/ca-bundle.crt" "$temp/ca-bundle.crt" "$temp/ca-bundle.crt"
-          printf 'WGETRC=%s\nNODE_EXTRA_CA_CERTS=%s\nNODE_USE_ENV_PROXY=1\nSQUID_CA_CERT=%s\n' \
+          printf 'WGETRC=%s\nNODE_EXTRA_CA_CERTS=%s\nNODE_USE_ENV_PROXY=1\nARCHIVEBOX_PROXY_CA_CERT=%s\n' \
             "$temp/wgetrc" "$temp/ca.crt" "$temp/ca.crt"
         } >> "$GITHUB_ENV"
 
-    - name: Configure Chrome for Squid
+    - name: Configure Chrome for archivebox-proxy
       if: inputs.browser == 'true'
       shell: bash
       run: |
@@ -161,12 +161,12 @@ runs:
           if [[ ! -f "$nss_dir/cert9.db" ]]; then
             certutil -N --empty-password -d "sql:$nss_dir"
           fi
-          certutil -A -d "sql:$nss_dir" -n 'ugNAS Squid CA' -t 'C,,' -i "$SQUID_CA_CERT"
+          certutil -A -d "sql:$nss_dir" -n 'ugNAS archivebox-proxy CA' -t 'C,,' -i "$ARCHIVEBOX_PROXY_CA_CERT"
         elif [[ "$RUNNER_OS" == macOS ]]; then
           sudo security add-trusted-cert -d -r trustRoot \
-            -k /Library/Keychains/System.keychain "$SQUID_CA_CERT"
+            -k /Library/Keychains/System.keychain "$ARCHIVEBOX_PROXY_CA_CERT"
         else
-          echo "::error title=Squid browser setup failed::Unsupported Chrome trust store on $RUNNER_OS."
+          echo "::error title=archivebox-proxy browser setup failed::Unsupported Chrome trust store on $RUNNER_OS."
           exit 1
         fi
         # Let Chrome resolve reserved test names locally so DNS failures and resolver rules keep their semantics.
