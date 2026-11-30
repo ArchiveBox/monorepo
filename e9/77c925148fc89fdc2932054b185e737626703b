@@ -1,0 +1,23 @@
+.github/workflows/archivebox-proxy-canary.yml
+  s_e992494a266dfb::t_0f0976e0e801e1 81-82,101,106-108,125,189-190,220,225-227,270
+.github/actions/setup-archivebox-proxy/verify-https.sh
+  s_e992494a266dfb::t_0f0976e0e801e1 16
+.github/ci-proxy/compose.yml
+  s_e992494a266dfb::t_70391ffa19da6a 1,5-22,24-48,50-51,53-54,56-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e977c925148fc89fdc2932054b185e737626703b",
+  "prompts": {},
+  "sessions": {
+    "s_e992494a266dfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b00-614e-76e3-8c96-eb0b6a9dc69d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
