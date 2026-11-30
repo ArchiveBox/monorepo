@@ -11,6 +11,13 @@ RUN server=/usr/local/lib/python3.15/site-packages/mitmproxy/proxy/server.py \
     && sed -i 's/data = await reader.read(65535)/data = await reader.read(1048576)/' "$server" \
     && sed -i 's/self.tls.bio_read(65535)/self.tls.bio_read(1048576)/' "$tls"
 
+# Profiling CI traffic shows substantial time dispatching events to addons
+# without matching hooks. Skip those empty calls before creating a coroutine
+# and exception context; retain normal traversal for addons with children.
+RUN manager=/usr/local/lib/python3.15/site-packages/mitmproxy/addonmanager.py \
+    && test "$(sed -n '/^    async def trigger_event(/,/^    def trigger(/p' "$manager" | grep -Fxc '        for i in self.chain:')" = 1 \
+    && sed -i '/^    async def trigger_event(/,/^    def trigger(/s/^        for i in self.chain:$/&\n            if not hasattr(i, event.name) and not hasattr(i, "addons"):\n                continue/' "$manager"
+
 # mitmproxy reuses the CA's RSA key for every leaf certificate and handshake.
 # Keep the existing CA and its signatures, but use an ephemeral P-256 leaf key
 # so concurrent clients do not queue behind RSA signing on the event loop.
