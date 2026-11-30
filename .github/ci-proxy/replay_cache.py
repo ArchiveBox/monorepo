@@ -25,10 +25,10 @@ LOG = logging.getLogger(__name__)
 DEFAULT_CACHE_TTL = 72 * 60 * 60
 MIN_COOKIE_FREE_FRESHNESS = 24 * 60 * 60
 BUFFER_SIZE = 4 * 1024 * 1024
-# Package indexes and small wheels fit in the existing buffer. Replaying them
-# inline avoids a second HTTP connection and its scheduling overhead per hit;
-# larger archives still stream without retaining their bodies in memory.
-INLINE_RESPONSE_LIMIT = BUFFER_SIZE
+# Keep small responses inline to avoid a second connection per hit, but stream
+# wheels and larger indexes. Sending several MiB synchronously per cache hit
+# stalls other clients' TLS/HTTP processing during concurrent package installs.
+INLINE_RESPONSE_LIMIT = 256 * 1024
 RELAY_SEND_BUFFER = 128 * 1024
 MAX_BUFFERED_REQUEST = 32 * 1024 * 1024
 MAX_OBJECT = 1024 * 1024 * 1024
