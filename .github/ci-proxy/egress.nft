@@ -10,6 +10,9 @@ table inet ci_proxy_egress {
     }
     chain input {
         type filter hook input priority -5; policy accept;
+        # Tailscale advertises every LAN address. Keep its fixed UDP listener
+        # on the main 10GbE NIC, preserving the backup NIC for management.
+        iifname "enp6s0" udp dport 49792 counter reject with icmpx type admin-prohibited
         iifname "mitmproxy0" ct direction reply ct state established,related accept
         iifname "mitmproxy0" counter reject with icmpx type admin-prohibited
     }
