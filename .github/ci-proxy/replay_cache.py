@@ -568,6 +568,15 @@ class ReplayCache:
             if self.replay_only(flow.client_conn):
                 self.refuse_replay_miss(flow)
             return
+        path = flow.request.path.split("?", 1)[0]
+        # APT's signed release manifest and mutable indexes must describe the
+        # same repository generation. Independent replay lifetimes can mix old
+        # manifests with new Packages files and fail signature/hash validation.
+        # Hash-addressed indexes and package archives remain safe to replay.
+        if "/dists/" in path and "/by-hash/" not in path:
+            if self.replay_only(flow.client_conn):
+                self.refuse_replay_miss(flow)
+            return
         await self.relay
         key = fingerprint(flow.request)
         flow.metadata["cache_key"] = key
