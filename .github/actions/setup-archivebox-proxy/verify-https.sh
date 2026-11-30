@@ -13,7 +13,7 @@ for attempt in 1 2 3 4; do
       --connect-timeout 3 --max-time 5 --proxy "$proxy" --cacert "$ca" \
       --output /dev/null \
       --write-out '%{http_code} connect_status=%{http_connect} tcp=%{time_connect}s tls=%{time_appconnect}s first_byte=%{time_starttransfer}s total=%{time_total}s' \
-      https://example.com/)" || code=$?
+      https://archivebox-proxy.localhost/health)" || code=$?
   status=${result%% *}
   # Numeric transport timings distinguish failed TCP, CONNECT, and TLS without
   # logging request headers, certificates, destination, or proxy credentials.

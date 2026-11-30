@@ -1,0 +1,60 @@
+name: ci-proxy
+
+services:
+  archivebox-proxy:
+    image: ${ARCHIVEBOX_PROXY_IMAGE:-archivebox-proxy:ci}
+    build: ../../archivebox-proxy
+    pull_policy: never
+    restart: unless-stopped
+    user: '10000:10000'
+    cpus: 2.0
+    cpuset: '0,1'
+    cpu_shares: 8192
+    cgroup_parent: /
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    dns: ['1.1.1.1', '9.9.9.9']
+    ports:
+      - '192.168.1.43:3128:3128'
+      - '100.112.48.121:3128:3128'
+      - '192.168.1.43:3129:3129'
+      - '100.112.48.121:3129:3129'
+    volumes:
+      - ${PROXY_DATA:-/mnt/scratch/archivebox-proxy}:/data
+    command:
+      - --http
+      - --bind=0.0.0.0
+      - --port=3128
+      - --worker-bind=0.0.0.0
+      - --worker-port=3129
+      - --worker-policy=offline
+      - --data=/data
+      - --no-record
+      - --no-replay
+      - --public-only
+      - --cache-gb=100
+      - --body-limit=1073741824
+      - --cache-key-headers=*
+      - --cache-respect-headers
+      - --cache-ttl=259200
+      # Mutable indexes and asynchronous export polls must reach their origins.
+      - '--cache-exclude=^https://pypi\.org/simple/|/dists/(?!.*by-hash/)|/check_shared_export_status(?:\?|$)|^https://takeout-pa\.clients6\.google\.com/v1/exports/'
+    networks: [public]
+    ulimits:
+      nofile: {soft: 65536, hard: 524288}
+    logging:
+      driver: json-file
+      options: {max-file: '3', max-size: 20m}
+    healthcheck:
+      test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/3128']
+      interval: 10s
+      timeout: 2s
+      retries: 3
+
+networks:
+  public:
+    driver: bridge
+    driver_opts:
+      # Preserve the existing bridge identity and its enforced public egress.
+      com.docker.network.bridge.name: mitmproxy0
