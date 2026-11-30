@@ -170,6 +170,26 @@ jobs:
           cmp "$temp/crx-1" "$temp/crx-2"
           (cd "$temp" && sha256sum page-1 crx-1)
 
+      - name: Verify concurrent uncached package indexes
+        if: '!inputs.replay_only && !inputs.chrome_transfer'
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d "$RUNNER_TEMP/proxy-indexes.XXXXXX")"
+          # PyPI indexes must stay fresh. Followers of an uncacheable response
+          # must not queue one origin request at a time behind successive leaders.
+          for n in {1..128}; do
+            printf 'url = "https://pypi.org/simple/atomicwrites/"\noutput = "%s/%s.json"\n' "$temp" "$n"
+          done > "$temp/curl.conf"
+          curl --parallel --parallel-max 128 --fail --silent --show-error --compressed \
+            --noproxy '' --proxy "$HTTPS_PROXY" --cacert "$SQUID_CA_CERT" --max-time 5 \
+            --header 'Accept: application/vnd.pypi.simple.v1+json' --config "$temp/curl.conf" \
+            --write-out '%{exitcode} %{http_code} %header{x-ci-cache}\n' > "$temp/results"
+          test "$(grep -c '^0 200 BYPASS$' "$temp/results")" -eq 128
+          for n in {1..128}; do
+            jq -e '.name == "atomicwrites" and (.files | length) > 0' "$temp/$n.json" >/dev/null
+          done
+
       - name: Verify POST replay and cache isolation
         if: '!inputs.replay_only && !inputs.chrome_transfer'
         shell: bash
