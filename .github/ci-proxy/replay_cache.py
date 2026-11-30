@@ -618,7 +618,11 @@ class ReplayCache:
                     self.pending[key] = future
                     flow.metadata["leader"] = True
                     return
-                await asyncio.wait_for(asyncio.shield(other), timeout=120)
+                if not await asyncio.wait_for(asyncio.shield(other), timeout=120):
+                    # Mutable indexes and other uncacheable responses cannot
+                    # satisfy followers. Let them reach the origin together
+                    # instead of taking turns behind a new leader each time.
+                    return
         except (OSError, ValueError, sqlite3.Error, TimeoutError):
             LOG.warning("Cache lookup unavailable")
             flow.metadata.pop("cache_key", None)
@@ -736,7 +740,7 @@ class ReplayCache:
         self.total += size
         return True
 
-    def finish(self, flow):
+    def finish(self, flow, stored=False):
         writer = flow.metadata.pop("writer", None)
         if writer:
             path, stream = writer
@@ -751,9 +755,10 @@ class ReplayCache:
         if flow.metadata.pop("leader", False):
             future = self.pending.pop(flow.metadata["cache_key"], None)
             if future and not future.done():
-                future.set_result(None)
+                future.set_result(stored)
 
     def response(self, flow: http.HTTPFlow) -> None:
+        stored = False
         try:
             if flow.metadata.get("blocked"):
                 result(flow, "blocked")
@@ -769,7 +774,7 @@ class ReplayCache:
         except (OSError, ValueError, sqlite3.Error):
             result(flow, "store_error")
         finally:
-            self.finish(flow)
+            self.finish(flow, stored)
 
     def error(self, flow: http.HTTPFlow) -> None:
         result(flow, "replay_error" if flow.metadata.get("hit") else "upstream_error")
