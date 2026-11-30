@@ -10,6 +10,9 @@ inputs:
   tailscale-client-id:
     description: Tailscale federated identity for hosted runners.
     required: false
+  tailscale-tags:
+    description: Tailscale tags assigned to the federated runner identity.
+    required: false
   tailscale-audience:
     description: Audience assigned to the federated identity.
     required: false
@@ -55,7 +58,7 @@ runs:
       with:
         oauth-client-id: ${{ inputs.tailscale-client-id }}
         audience: ${{ inputs.tailscale-audience }}
-        tags: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_TAGS }}
+        tags: ${{ inputs.tailscale-tags }}
         ping: ${{ steps.proxy-peer.outputs.host }}
         args: ${{ steps.macos-dns.outputs.tailscale-args }}
 

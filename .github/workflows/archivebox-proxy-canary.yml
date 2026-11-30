@@ -69,6 +69,7 @@ jobs:
         with:
           proxy: ${{ steps.proxy.outputs.url }}
           ca: ${{ vars.ARCHIVEBOX_PROXY_CA }}
+          tailscale-tags: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_TAGS }}
           tailscale-client-id: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_CLIENT_ID }}
           tailscale-audience: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_AUDIENCE }}
 
