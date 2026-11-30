@@ -249,3 +249,13 @@ jobs:
           grep -iq '^x-ci-cache: HIT' "$temp/headers"
           printf '%s  %s\n' '8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66' "$temp/chrome.zip" |
             sha256sum --check --status
+
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            # curl can finish while Puppeteer's Node client stalls on the same
+            # cached archive. Exercise the installer used by provider CI too.
+            npm install --prefix "$temp/installer" --no-audit --no-fund '@puppeteer/browsers@3.3.0'
+            time timeout 120 "$temp/installer/node_modules/.bin/browsers" install \
+              chrome@157.0.8103.38 --platform linux --path "$temp/puppeteer"
+            "$temp/puppeteer/chrome/linux-157.0.8103.38/chrome-linux64/chrome" --version |
+              grep -F '157.0.8103.38'
+          fi
