@@ -178,6 +178,50 @@ jobs:
           cmp "$temp/crx-1" "$temp/crx-2"
           (cd "$temp" && sha256sum page-1 crx-1)
 
+      - name: Verify GitHub checkout and signed asset replay
+        if: '!inputs.replay_only && !inputs.chrome_transfer'
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d "$RUNNER_TEMP/proxy-github.XXXXXX")"
+          # Checkout runs after proxy setup in downstream jobs. Exercise Git's
+          # own CA setting and verify a real pinned object through that route.
+          commit=2d085d83b260d484964b4a2dc297f21925c59e76
+          git init --quiet "$temp/repo"
+          git -C "$temp/repo" fetch --depth=1 https://github.com/ArchiveBox/abxpkg.git "$commit"
+          test "$(git -C "$temp/repo" rev-parse FETCH_HEAD)" = "$commit"
+          git -C "$temp/repo" show FETCH_HEAD:pyproject.toml | grep -q 'name = "abxpkg"'
+
+          for asset in ghcr github; do
+            headers=()
+            if [[ "$asset" == ghcr ]]; then
+              url='https://ghcr.io/v2/homebrew/core/zlib-ng-compat/blobs/sha256:b8d7e8802092be9ecc516a0a43f35da61f3a83c73ba2e65b55419195a7ce7718'
+              digest=b8d7e8802092be9ecc516a0a43f35da61f3a83c73ba2e65b55419195a7ce7718
+              headers=(--header 'Authorization: Bearer QQ==')
+            else
+              url='https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz'
+              digest=4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
+            fi
+            for transfer in warmup replay; do
+              proxy="$HTTPS_PROXY"
+              if [[ "$transfer" == replay ]]; then proxy="${HTTPS_PROXY%:*}:3129"; fi
+              # Deliberately honor NO_PROXY: overriding it hid asset bypasses.
+              # The run-specific identity obtains a fresh signed redirect; both
+              # requests then use identical headers, including after redirect.
+              curl --disable --http1.1 --fail --silent --show-error --location \
+                --proxy "$proxy" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --max-time 30 \
+                --user-agent "archivebox-proxy-ci/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+                "${headers[@]}" --dump-header "$temp/$asset-$transfer.headers" \
+                --output "$temp/$asset-$transfer.body" "$url"
+              printf '%s  %s\n' "$digest" "$temp/$asset-$transfer.body" | sha256sum --check --status
+            done
+            # Require both the redirect and its signed asset to be served by
+            # the offline listener, rather than letting curl reach either origin.
+            test "$(grep -ic '^x-archivebox-proxy-cache: HIT' "$temp/$asset-replay.headers")" -ge 2
+            cmp "$temp/$asset-warmup.body" "$temp/$asset-replay.body"
+            printf '%s signed redirect and asset replay verified\n' "$asset"
+          done
+
       - name: Verify concurrent package indexes and offline replay
         if: '!inputs.replay_only && !inputs.chrome_transfer'
         shell: bash

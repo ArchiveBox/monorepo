@@ -128,17 +128,19 @@ runs:
           } >"$temp/apt.conf"
           printf 'APT_CONFIG=%s\n' "$temp/apt.conf" >>"$GITHUB_ENV"
         fi
-        # Runner control-plane and artifact transfers need fresh responses.
-        # Dependency registries use the shared cache like other test inputs.
+        # Keep Actions/API traffic fresh without bypassing release downloads.
+        # Broad githubusercontent.com bypasses cached redirects' signed assets,
+        # leaving replay with an expired URL and no captured response body.
         # HTTPX accepts bare IPv6 addresses in NO_PROXY and rejects bracketed literals.
-        direct="localhost,127.0.0.1,::1,.localhost,.invalid,.test,github.com,.github.com,githubusercontent.com,.githubusercontent.com,.actions.githubusercontent.com,.blob.core.windows.net"
+        direct="localhost,127.0.0.1,::1,.localhost,.invalid,.test,api.github.com,uploads.github.com,.actions.githubusercontent.com,.blob.core.windows.net"
         no_proxy="$direct${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
         {
           printf 'HTTP_PROXY=%s\nHTTPS_PROXY=%s\nhttp_proxy=%s\nhttps_proxy=%s\n' \
             "$ARCHIVEBOX_PROXY_URL" "$ARCHIVEBOX_PROXY_URL" "$ARCHIVEBOX_PROXY_URL" "$ARCHIVEBOX_PROXY_URL"
           printf 'NO_PROXY=%s\nno_proxy=%s\n' "$no_proxy" "$no_proxy"
-          printf 'SSL_CERT_FILE=%s\nCURL_CA_BUNDLE=%s\nREQUESTS_CA_BUNDLE=%s\n' \
-            "$temp/ca-bundle.crt" "$temp/ca-bundle.crt" "$temp/ca-bundle.crt"
+          # Git does not read CURL_CA_BUNDLE when github.com now uses the proxy.
+          printf 'SSL_CERT_FILE=%s\nCURL_CA_BUNDLE=%s\nREQUESTS_CA_BUNDLE=%s\nGIT_SSL_CAINFO=%s\n' \
+            "$temp/ca-bundle.crt" "$temp/ca-bundle.crt" "$temp/ca-bundle.crt" "$temp/ca-bundle.crt"
           printf 'WGETRC=%s\nNODE_EXTRA_CA_CERTS=%s\nNODE_USE_ENV_PROXY=1\nARCHIVEBOX_PROXY_CA_CERT=%s\n' \
             "$temp/wgetrc" "$temp/ca.crt" "$temp/ca.crt"
         } >> "$GITHUB_ENV"
