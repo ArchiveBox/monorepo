@@ -114,6 +114,8 @@ jobs:
         run: |
           set -euo pipefail
           export CANARY_PATH="$PATH"
+          # Expand these variables inside the isolated shell, after entering it.
+          # shellcheck disable=SC2016
           node .github/ci-proxy/run-isolated.mjs bash -ec '
             test "$PATH" = "$CANARY_PATH"
             test ! -S /run/docker.sock
@@ -222,8 +224,10 @@ jobs:
           fetch changed-body two original
           fetch changed-cookie one other
           fetch repeat-cookie one other
-          ! grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/changed-body.headers"
-          ! grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/changed-cookie.headers"
+          if grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/changed-body.headers" "$temp/changed-cookie.headers"; then
+            echo 'Changed request body or cookie incorrectly reused a cached response.'
+            exit 1
+          fi
           grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/repeat-cookie.headers"
           cmp "$temp/changed-cookie.json" "$temp/repeat-cookie.json"
 
