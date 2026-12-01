@@ -20,6 +20,9 @@ table inet ci_proxy_egress {
         type filter hook forward priority -5; policy accept;
         # Allow client replies while preventing new LAN or tailnet connections.
         iifname "mitmproxy0" ct direction reply ct state established,related accept
+        # The browser's Wisp transport may reach only the HTTP proxy on this
+        # same isolated bridge. The proxy enforces public-only destinations.
+        iifname "mitmproxy0" oifname "mitmproxy0" tcp dport 3128 accept
         iifname "mitmproxy0" ip daddr @nonpublic_v4 counter reject with icmpx type admin-prohibited
         iifname "mitmproxy0" ip6 daddr != 2000::/3 counter reject with icmpx type admin-prohibited
         iifname "mitmproxy0" ip6 daddr { 2001:db8::/32, 2002::/16, 3fff::/20 } counter reject with icmpx type admin-prohibited

@@ -49,6 +49,39 @@ services:
       timeout: 2s
       retries: 3
 
+  wisp:
+    image: archivebox-proxy-wisp:0.11.0
+    build:
+      context: .
+      dockerfile: Dockerfile.wisp
+    pull_policy: never
+    restart: unless-stopped
+    user: '10000:10000'
+    cpus: 1.0
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    dns: ['1.1.1.1', '9.9.9.9']
+    ports: ['192.168.1.43:3130:6001']
+    # Browsers cannot open the HTTP proxy's TCP socket. Wisp transports those
+    # connections over WebSocket; the existing proxy still owns cache/egress.
+    command:
+      - --host=0.0.0.0
+      - --port=6001
+      - --threads=1
+      - --proxy=http://archivebox-proxy:3128
+      - --dns-order=ipv4first
+      - --block-udp
+      - --limits
+      - --bandwidth=65536
+      - --connections=120
+      - --window=60
+    networks: [public]
+    logging:
+      driver: json-file
+      options: {max-file: '3', max-size: 20m}
+
 networks:
   public:
     driver: bridge
