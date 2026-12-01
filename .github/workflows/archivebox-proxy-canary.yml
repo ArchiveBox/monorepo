@@ -261,15 +261,20 @@ jobs:
             monitor="$!"
           fi
 
-          # Use the native Puppeteer URL without adding a cache-busting query.
-          curl --disable --http1.1 --fail --silent --show-error --noproxy '' \
-            --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --connect-timeout 5 --max-time 160 \
-            --dump-header "$temp/headers" --output "$temp/chrome.zip" \
-            --write-out 'status=%{http_code} bytes=%{size_download} first_byte=%{time_starttransfer}s total=%{time_total}s bytes_per_sec=%{speed_download}\n' \
-            'https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/linux64/chrome-linux64.zip'
+          # Warm the exact request before measuring replay: each runner's curl
+          # headers can select a separate entry, and the cache may start empty.
+          # Verify both transfers so a successful warmup cannot hide corruption.
+          for transfer in warmup replay; do
+            printf '%s ' "$transfer"
+            curl --disable --http1.1 --fail --silent --show-error --noproxy '' \
+              --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --connect-timeout 5 --max-time 160 \
+              --dump-header "$temp/headers" --output "$temp/chrome.zip" \
+              --write-out 'status=%{http_code} bytes=%{size_download} first_byte=%{time_starttransfer}s total=%{time_total}s bytes_per_sec=%{speed_download}\n' \
+              'https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/linux64/chrome-linux64.zip'
+            printf '%s  %s\n' '8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66' "$temp/chrome.zip" |
+              sha256sum --check --status
+          done
           grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/headers"
-          printf '%s  %s\n' '8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66' "$temp/chrome.zip" |
-            sha256sum --check --status
 
           if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
             # curl can finish while Puppeteer's Node client stalls on the same
