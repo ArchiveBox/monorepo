@@ -174,14 +174,14 @@ jobs:
           cmp "$temp/crx-1" "$temp/crx-2"
           (cd "$temp" && sha256sum page-1 crx-1)
 
-      - name: Verify concurrent uncached package indexes
+      - name: Verify concurrent package indexes and offline replay
         if: '!inputs.replay_only && !inputs.chrome_transfer'
         shell: bash
         run: |
           set -euo pipefail
           temp="$(mktemp -d "$RUNNER_TEMP/proxy-indexes.XXXXXX")"
-          # PyPI indexes must stay fresh. Followers of an uncacheable response
-          # must not queue one origin request at a time behind successive leaders.
+          # CI deliberately caches package indexes too. Warm the exact request,
+          # then require the offline listener to serve the same complete bytes.
           for n in {1..128}; do
             printf 'url = "https://pypi.org/simple/atomicwrites/"\noutput = "%s/%s.json"\n' "$temp" "$n"
           done > "$temp/curl.conf"
@@ -189,10 +189,18 @@ jobs:
             --noproxy '' --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --max-time 5 \
             --header 'Accept: application/vnd.pypi.simple.v1+json' --config "$temp/curl.conf" \
             --write-out '%{exitcode} %{http_code} %header{x-archivebox-proxy-cache}\n' > "$temp/results"
-          test "$(grep -c '^0 200 $' "$temp/results")" -eq 128
+          test "$(grep -c '^0 200' "$temp/results")" -eq 128
+          test "$(grep -c '^0 200 HIT$' "$temp/results")" -ge 127
           for n in {1..128}; do
             jq -e '.name == "atomicwrites" and (.files | length) > 0' "$temp/$n.json" >/dev/null
           done
+          curl --fail --silent --show-error --compressed --noproxy '' \
+            --proxy "${HTTPS_PROXY%:*}:3129" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" --max-time 5 \
+            --header 'Accept: application/vnd.pypi.simple.v1+json' \
+            --dump-header "$temp/offline.headers" --output "$temp/offline.json" \
+            https://pypi.org/simple/atomicwrites/
+          grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/offline.headers"
+          cmp "$temp/1.json" "$temp/offline.json"
 
       - name: Verify POST replay and cache isolation
         if: '!inputs.replay_only && !inputs.chrome_transfer'

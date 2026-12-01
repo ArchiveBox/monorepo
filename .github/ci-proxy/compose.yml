@@ -36,10 +36,7 @@ services:
       - --cache-gb=100
       - --body-limit=1073741824
       - --cache-key-headers=*
-      - --cache-respect-headers
       - --cache-ttl=259200
-      # Mutable indexes and asynchronous export polls must reach their origins.
-      - '--cache-exclude=^https://pypi\.org/simple/|/dists/(?!.*by-hash/)|/check_shared_export_status(?:\?|$)|^https://takeout-pa\.clients6\.google\.com/v1/exports/'
     networks: [public]
     ulimits:
       nofile: {soft: 65536, hard: 524288}
