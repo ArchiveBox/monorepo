@@ -79,8 +79,13 @@ if (invocation[0] === "--namespace") {
       # Hide host service sockets that could perform network operations on the test's behalf.
       mount -t tmpfs -o mode=0755 tmpfs /run
       uid=$1; gid=$2; path=$3; home=$4; shift 4
+      # The fresh /run also hides the caller's runtime directory. Recreate a
+      # private writable directory for browser IPC and abxbus semaphores without
+      # exposing any of the host service sockets hidden above.
+      runtime=/run/user/$uid
+      install -d -m 0700 -o "$uid" -g "$gid" "$runtime"
       exec setpriv --reuid "$uid" --regid "$gid" --init-groups --no-new-privs -- \\
-        /usr/bin/env "PATH=$path" "HOME=$home" "$@"`,
+        /usr/bin/env "PATH=$path" "HOME=$home" "XDG_RUNTIME_DIR=$runtime" "$@"`,
       "ci-network", String(process.getuid()), String(process.getgid()),
       process.env.PATH, process.env.HOME,
       process.execPath, fileURLToPath(import.meta.url), "--namespace", bridgePath, ...invocation,

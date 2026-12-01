@@ -118,6 +118,10 @@ jobs:
           # shellcheck disable=SC2016
           node .github/ci-proxy/run-isolated.mjs bash -ec '
             test "$PATH" = "$CANARY_PATH"
+            test "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)"
+            test "$(stat -c "%a:%u" "$XDG_RUNTIME_DIR")" = "700:$(id -u)"
+            mkdir -p "$XDG_RUNTIME_DIR/abxbus/semaphores"
+            printf writable > "$XDG_RUNTIME_DIR/abxbus/semaphores/canary"
             test ! -S /run/docker.sock
             test -z "$(ip -4 route show default)"
             test -z "$(ip -6 route show default)"
