@@ -122,7 +122,7 @@ jobs:
             if curl --disable --silent --noproxy "*" --connect-timeout 2 https://1.1.1.1/ -o /dev/null; then
               exit 1
             fi
-            curl --disable --fail --silent --show-error --max-time 5 https://archivebox-proxy.localhost/health | jq -e ".status == \"ok\""
+            curl --disable --fail --silent --show-error --noproxy "" --max-time 5 https://archivebox-proxy.localhost/health | jq -e ".status == \"ok\""
           '
 
       - name: Request live URLs through the proxy
