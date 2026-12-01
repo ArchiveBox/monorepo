@@ -1,0 +1,26 @@
+.github/ci-proxy/egress.nft
+  s_a41e5666b2cb9e::t_32f09065b11e7f 23-25
+.github/ci-proxy/compose.yml
+  s_a41e5666b2cb9e::t_32f09065b11e7f 52-84
+.github/ci-proxy/cloudflared.yaml
+  s_a41e5666b2cb9e::t_3d7c492a6c044b 1-12
+.github/ci-proxy/Dockerfile.wisp
+  s_a41e5666b2cb9e::t_9a4f366ece636c 5-17
+  s_a41e5666b2cb9e::t_b1b1093388f1b1 1-4,18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b65db019ff9a9e13864f80feb14d96c16d84b52f",
+  "prompts": {},
+  "sessions": {
+    "s_a41e5666b2cb9e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c04-5939-7053-ab90-939dc07308de",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
