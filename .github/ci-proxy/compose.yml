@@ -9,6 +9,10 @@ services:
     user: '10000:10000'
     cpus: 2.0
     cpuset: '0,1'
+    # The I/O pool creates more threads than this service has CPUs. Limiting
+    # allocator arenas reduces retained free buffers after those threads idle.
+    environment:
+      MALLOC_ARENA_MAX: '2'
     cpu_shares: 8192
     cgroup_parent: /
     mem_limit: 1g
