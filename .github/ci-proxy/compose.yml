@@ -26,6 +26,7 @@ services:
       - '100.112.48.121:3129:3129'
     volumes:
       - ${PROXY_DATA:-/mnt/scratch/archivebox-proxy}:/data
+      - ./rules.json:/etc/archivebox-proxy/rules.json:ro
     command:
       - --http
       - --bind=0.0.0.0
@@ -41,6 +42,7 @@ services:
       - --body-limit=1073741824
       - --cache-key-headers=*
       - --cache-ttl=259200
+      - --rules=/etc/archivebox-proxy/rules.json
     networks: [public]
     ulimits:
       nofile: {soft: 65536, hard: 524288}
