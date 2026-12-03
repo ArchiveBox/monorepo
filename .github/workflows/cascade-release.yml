@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   cascade:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout release graph
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

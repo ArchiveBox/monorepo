@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - pool: GitHub-hosted
-            labels: '["ubuntu-24.04"]'
+            labels: '["ubuntu-26.04"]'
             proxy_variable: ARCHIVEBOX_PROXY_TAILNET_URL
           - pool: ugNAS
             labels: '["self-hosted","ugnas-linux"]'
