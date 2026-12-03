@@ -1,0 +1,29 @@
+.github/workflows/test-actions.yml
+  s_1cccbdc93e7585::t_75df017decc9d8 21-24
+.github/workflows/cascade-release.yml
+  s_1cccbdc93e7585::t_75df017decc9d8 40-43
+.github/workflows/cascade-source-pin.yml
+  s_1cccbdc93e7585::t_75df017decc9d8 35-38
+.github/workflows/evals-dashboard.yml
+  s_1cccbdc93e7585::t_75df017decc9d8 41-44
+.github/workflows/evals-site.yml
+  s_1cccbdc93e7585::t_75df017decc9d8 21-24
+.github/workflows/archivebox-proxy-canary.yml
+  s_1cccbdc93e7585::t_75df017decc9d8 48-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77de8dcd3a2d37277f6af3b6789394a640a532f4",
+  "prompts": {},
+  "sessions": {
+    "s_1cccbdc93e7585": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c67-b0ab-77c1-addc-8c01d1cdde40",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
