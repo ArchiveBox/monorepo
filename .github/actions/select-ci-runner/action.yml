@@ -8,6 +8,9 @@ outputs:
   use-runner:
     description: Runner labels for eligible Linux jobs
     value: ${{ steps.select.outputs.use-runner }}
+  online-runners:
+    description: Number of online ugNAS Linux runners, including busy runners
+    value: ${{ steps.select.outputs.online-runners }}
 runs:
   using: composite
   steps:
@@ -25,7 +28,9 @@ runs:
           fi
           echo "Online ugNAS workers: $online (busy workers remain eligible)"
         else
+          online=0
           echo '::warning::Runner availability API failed; using GitHub-hosted Linux'
         fi
         echo "use-runner=$labels" >> "$GITHUB_OUTPUT"
+        echo "online-runners=$online" >> "$GITHUB_OUTPUT"
         echo "Selected runner labels: $labels"
