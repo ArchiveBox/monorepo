@@ -134,12 +134,26 @@ function median(values) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function renderSummary(runs) {
+function renderHealth(data) {
   const latest = new Map();
-  for (const run of runs) if (!latest.has(run.project) && run.status === "completed") latest.set(run.project, run);
-  const healthy = [...latest.values()].filter((run) => run.conclusion === "success").length;
-  $("#healthValue").textContent = `${healthy} / ${state.projects.size}`;
-  $("#healthNote").textContent = healthy === state.projects.size ? "all selected projects green" : "latest completed runs";
+  // An older passing row shouldn't count when a newer run is still running or failed.
+  for (const run of data.runs) if (!latest.has(run.project)) latest.set(run.project, run);
+  const unavailable = new Set((data.collection?.errors || [])
+    .filter((error) => error.source === "github").map((error) => error.project));
+  const unknown = [];
+  let passing = 0;
+  for (const { slug } of data.projects) {
+    const run = latest.get(slug);
+    if (!run || unavailable.has(slug)) unknown.push(slug);
+    else if (run.status === "completed" && run.conclusion === "success") passing++;
+  }
+  $("#healthValue").textContent = `${passing} / ${data.projects.length}`;
+  const note = $("#healthNote");
+  note.textContent = `Latest monitored CI runs${unknown.length ? ` · ${unknown.length} unknown` : ""}`;
+  note.title = unknown.length ? `Latest run unavailable: ${unknown.join(", ")}` : "";
+}
+
+function renderSummary(runs) {
   const tests = runs.reduce((sum, run) => sum + (run.tests?.total || 0), 0);
   $("#testsValue").textContent = formatNumber(tests);
   $("#testsNote").textContent = `${runs.filter((run) => run.tests?.total).length} runs with parsed counts`;
@@ -319,6 +333,7 @@ async function loadData({ silent = false } = {}) {
     state.data = await response.json();
     els.sync.textContent = `Updated ${formatAge(state.data.generated_at)}`;
     $("#sourceNote").textContent = `${state.data.source} · ${state.data.collection?.http_requests || 0} reads`;
+    renderHealth(state.data);
     renderBranches(); render();
   } catch (error) {
     els.sync.textContent = "Telemetry unavailable";
