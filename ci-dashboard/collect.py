@@ -502,6 +502,22 @@ def fetch_jobs(
     return jobs
 
 
+def reconcile_run(
+    project: dict[str, Any], raw: dict[str, Any], previous: dict[str, Any] | None
+) -> dict[str, Any]:
+    # GitHub reruns retain the run ID, but have new status, timings, and jobs.
+    attempt = raw.get("run_attempt")
+    if (
+        previous
+        and attempt is not None
+        and previous.get("attempt") == attempt
+        and previous.get("status") == "completed"
+        and raw.get("status") == "completed"
+    ):
+        return previous
+    return normalize_run(project, raw, [])
+
+
 def fetch_runs(
     client: HTTPClient,
     project: dict[str, Any],
@@ -521,18 +537,10 @@ def fetch_runs(
             break
         page += 1
 
-    output = []
-    for raw in raw_runs[:limit]:
-        previous = previous_runs.get(raw["id"])
-        if (
-            previous
-            and previous.get("status") == "completed"
-            and raw.get("status") == "completed"
-        ):
-            output.append(previous)
-            continue
-        output.append(normalize_run(project, raw, []))
-    return output
+    return [
+        reconcile_run(project, raw, previous_runs.get(raw["id"]))
+        for raw in raw_runs[:limit]
+    ]
 
 
 def collect_job_metadata(

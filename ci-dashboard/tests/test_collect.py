@@ -6,6 +6,7 @@ from collect import (
     likely_test_job,
     merge_history,
     parse_test_log,
+    reconcile_run,
     summarize_jobs,
 )
 from measure_import import measure
@@ -83,6 +84,44 @@ def test_measure_import_reports_real_module_version() -> None:
     assert result["package"] == "json"
     assert result["version"] == "2.0.9"
     assert isinstance(result["ttfi_ms"], float)
+
+
+def test_reconcile_run_refreshes_a_new_attempt_of_completed_run() -> None:
+    # GitHub kept the run ID when abxbus CI attempt 1 failed and attempt 2 passed.
+    project = {"slug": "abxbus", "workflow": "ci.yml"}
+    first = {
+        "id": 48365242651,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure",
+        "updated_at": "2026-12-09T17:54:27Z",
+    }
+    cached = reconcile_run(project, first, None)
+    cached["job_metrics"] = summarize_jobs(
+        [{"id": 148522718651, "conclusion": "failure"}]
+    )
+    assert reconcile_run(project, first, cached) is cached
+
+    second = {
+        **first,
+        "run_attempt": 2,
+        "conclusion": "success",
+        "updated_at": "2026-12-09T18:02:43Z",
+    }
+    refreshed = reconcile_run(project, second, cached)
+    assert refreshed["id"] == cached["id"]
+    assert refreshed["attempt"] == 2
+    assert refreshed["conclusion"] == "success"
+    assert refreshed["completed_at"] == second["updated_at"]
+    assert refreshed["jobs"] == []
+    assert "job_metrics" not in refreshed
+
+    legacy = {key: value for key, value in cached.items() if key != "attempt"}
+    assert reconcile_run(project, second, legacy) == refreshed
+    without_attempt = {
+        key: value for key, value in second.items() if key != "run_attempt"
+    }
+    assert reconcile_run(project, without_attempt, legacy)["conclusion"] == "success"
 
 
 def test_merge_history_keeps_old_summaries_but_compacts_jobs() -> None:
