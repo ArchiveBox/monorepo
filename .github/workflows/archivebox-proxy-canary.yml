@@ -258,34 +258,76 @@ jobs:
         run: |
           set -euo pipefail
           temp="$(mktemp -d "$RUNNER_TEMP/proxy-post.XXXXXX")"
-          url="https://httpbingo.org/post?ci=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$POOL"
+          nonce="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$POOL"
+          fresh="https://httpbingo.org/cache/120?ci=$nonce"
+          uncacheable="https://httpbingo.org/post?ci=$nonce"
+          replay="${HTTPS_PROXY%:*}:3129"
 
-          fetch() {
-            curl --disable --fail --silent --show-error --noproxy '' \
-              --connect-timeout 5 --max-time 25 --proxy "$HTTPS_PROXY" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" \
-              --header "Cookie: ci-replay=$3" --data-urlencode "body=$2" \
-              --dump-header "$temp/$1.headers" --output "$temp/$1.json" "$url"
-            jq -e --arg body "$2" '.form.body == [$body]' "$temp/$1.json" >/dev/null
+          post() {
+            local proxy="$1" url="$2" name="$3" body="$4" cookie="$5"
+            shift 5
+            curl --disable --silent --show-error --noproxy '' \
+              --connect-timeout 5 --max-time 25 --proxy "$proxy" --cacert "$ARCHIVEBOX_PROXY_CA_CERT" \
+              --header "Cookie: ci-replay=$cookie" --data-urlencode "body=$body" \
+              --dump-header "$temp/$name.headers" --output "$temp/$name.json" "$@" "$url"
           }
 
-          # Fan out without prewarming to verify that concurrent misses share one upstream request.
+          fetch() {
+            post "$HTTPS_PROXY" "$fresh" "$1" "$2" "$3" --fail
+            jq -e --arg cookie "ci-replay=$3" \
+              '.method == "POST" and .headers.Cookie == [$cookie]' "$temp/$1.json" >/dev/null
+          }
+
+          hit() {
+            grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/$1.headers"
+          }
+
+          # POST replay needs explicit freshness. Use the same URL and cookie
+          # for simultaneous requests so only one request should reach the origin.
           pids=()
           for n in {1..20}; do
             fetch "repeat-$n" one original &
             pids+=("$!")
           done
           for pid in "${pids[@]}"; do wait "$pid"; done
-          test "$(grep -ilm1 '^x-archivebox-proxy-cache: HIT' "$temp"/repeat-*.headers | wc -l)" -eq 19
+          hits=0
+          for n in {1..20}; do
+            if hit "repeat-$n"; then hits=$((hits + 1)); fi
+          done
+          if (( hits != 19 )); then
+            echo "Expected 19 cached POST responses and one origin response, got $hits hits."
+            exit 1
+          fi
+          post "$replay" "$fresh" offline one original --fail
+          hit offline
+          cmp "$temp/repeat-1.json" "$temp/offline.json"
 
           fetch changed-body two original
+          fetch repeat-body two original
           fetch changed-cookie one other
           fetch repeat-cookie one other
-          if grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/changed-body.headers" "$temp/changed-cookie.headers"; then
+          if hit changed-body || hit changed-cookie; then
             echo 'Changed request body or cookie incorrectly reused a cached response.'
             exit 1
           fi
-          grep -iq '^x-archivebox-proxy-cache: HIT' "$temp/repeat-cookie.headers"
+          hit repeat-body
+          hit repeat-cookie
+          cmp "$temp/changed-body.json" "$temp/repeat-body.json"
           cmp "$temp/changed-cookie.json" "$temp/repeat-cookie.json"
+
+          for name in uncacheable-first uncacheable-second; do
+            post "$HTTPS_PROXY" "$uncacheable" "$name" one original --fail
+            jq -e '.method == "POST" and .form.body == ["one"] and .headers.Cookie == ["ci-replay=original"]' \
+              "$temp/$name.json" >/dev/null
+            if hit "$name"; then
+              echo 'POST without explicit freshness incorrectly reused a cached response.'
+              exit 1
+            fi
+          done
+          status="$(post "$replay" "$uncacheable" uncacheable-offline one original --write-out '%{http_code}')"
+          test "$status" = 504
+          grep -iq '^x-archivebox-proxy-cache: ERROR' "$temp/uncacheable-offline.headers"
+          grep -qx 'Archive replay miss' "$temp/uncacheable-offline.json"
 
       - name: Measure Chrome cache-hit transfer
         if: inputs.chrome_transfer
