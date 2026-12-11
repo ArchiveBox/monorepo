@@ -27,8 +27,16 @@ def increment(version: str, scheme: str) -> str:
         raise ValueError(f"Unsupported version: {version}")
     major, minor, patch, rc = match.groups()
     if scheme == "patch" and rc is None:
+        # Keep independently released packages below four-digit patch counters.
+        # Start the next minor line at .1, preserving monotonic version order.
+        if int(patch) >= 999:
+            return f"{major}.{int(minor) + 1}.1"
         return f"{major}.{minor}.{int(patch) + 1}"
     if scheme == "rc" and rc is not None:
+        # An RC cycle belongs to one patch release. Rolling it forward must
+        # also use the stable patch rollover when that component is exhausted.
+        if int(rc) >= 999:
+            return f"{increment(f'{major}.{minor}.{patch}', 'patch')}rc1"
         return f"{major}.{minor}.{patch}rc{int(rc) + 1}"
     raise ValueError(f"Cannot {scheme}-bump {version}")
 
@@ -49,8 +57,7 @@ def next_rc_after_stable(source: str, stable: str | None) -> str | None:
         base = stable
     else:
         return None
-    major, minor, patch, _ = VERSION_RE.fullmatch(base).groups()
-    return f"{major}.{minor}.{int(patch) + 1}rc1"
+    return f"{increment(base, 'patch')}rc1"
 
 
 def stable_candidate(source: str, latest_stable: str | None) -> str:
@@ -137,6 +144,12 @@ def main() -> None:
         output(action="stale", version=version, candidate_tag=f"release-candidate/{version}")
         return
 
+    # Reservation can accept a manually chosen, still-unused source version.
+    # Apply the same bounds there so an oversized counter cannot bypass the
+    # increment rules merely because no tag or registry release exists yet.
+    _, _, patch, rc = VERSION_RE.fullmatch(version).groups()
+    if int(patch) >= 1000 or int(rc or 0) >= 1000:
+        version = increment(version.split("rc", 1)[0], "patch") + ("rc1" if rc is not None else "")
     stable_version = latest_stable_version(tag_prefix)
     if scheme == "patch":
         version = stable_candidate(version, stable_version)

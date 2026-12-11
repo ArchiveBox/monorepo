@@ -19,7 +19,17 @@ SPEC.loader.exec_module(MODULE)
 
 @pytest.mark.parametrize(
     ("version", "scheme", "expected"),
-    [("1.2.3", "patch", "1.2.4"), ("1.2.3rc9", "rc", "1.2.3rc10")],
+    [
+        ("1.2.3", "patch", "1.2.4"),
+        ("1.2.3rc9", "rc", "1.2.3rc10"),
+        ("1.14.998", "patch", "1.14.999"),
+        ("1.14.999", "patch", "1.15.1"),
+        ("1.13.1073", "patch", "1.14.1"),
+        ("0.9.80rc998", "rc", "0.9.80rc999"),
+        ("0.9.80rc999", "rc", "0.9.81rc1"),
+        ("0.9.78rc1001", "rc", "0.9.79rc1"),
+        ("0.9.999rc999", "rc", "0.10.1rc1"),
+    ],
 )
 def test_increment(version, scheme, expected):
     assert MODULE.increment(version, scheme) == expected
@@ -38,6 +48,7 @@ def test_next_rc_cycle_moves_past_published_stable():
 
 def test_next_rc_cycle_starts_after_matching_stable_source():
     assert MODULE.next_rc_after_stable("0.9.36", "0.9.36") == "0.9.37rc1"
+    assert MODULE.next_rc_after_stable("0.9.999", "0.9.999") == "0.10.1rc1"
 
 
 def test_next_rc_cycle_starts_after_stable_source_ahead_of_published_release():
