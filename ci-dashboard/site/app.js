@@ -85,10 +85,20 @@ function formatDate(value) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
+function ciConclusion(run) {
+  if (run.project === "archivebox" && run.conclusion === "success") {
+    return run.job_metrics?.required_ci_conclusion
+      ?? run.jobs?.find((job) => job.name === "All required CI lanes")?.conclusion
+      ?? "unknown";
+  }
+  return run.conclusion;
+}
+
 function statusClass(run) {
   if (run.status !== "completed") return "active";
-  if (run.conclusion === "success") return "success";
-  if (["cancelled", "skipped", "neutral"].includes(run.conclusion)) return "cancelled";
+  const conclusion = ciConclusion(run);
+  if (conclusion === "success") return "success";
+  if (["cancelled", "skipped", "neutral", "unknown"].includes(conclusion)) return "cancelled";
   return "failure";
 }
 
@@ -145,12 +155,17 @@ function renderHealth(data) {
   for (const { slug } of data.projects) {
     const run = latest.get(slug);
     if (!run || unavailable.has(slug)) unknown.push(slug);
-    else if (run.status === "completed" && run.conclusion === "success") passing++;
+    else if (run.status === "completed" && run.conclusion === "success") {
+      // A version-preparation run can succeed without running required CI.
+      const conclusion = ciConclusion(run);
+      if (conclusion === "unknown") unknown.push(slug);
+      else if (conclusion === "success") passing++;
+    }
   }
   $("#healthValue").textContent = `${passing} / ${data.projects.length}`;
   const note = $("#healthNote");
   note.textContent = `Latest monitored CI runs${unknown.length ? ` · ${unknown.length} unknown` : ""}`;
-  note.title = unknown.length ? `Latest run unavailable: ${unknown.join(", ")}` : "";
+  note.title = unknown.length ? `Latest CI result unavailable: ${unknown.join(", ")}` : "";
 }
 
 function renderSummary(runs) {
@@ -185,7 +200,7 @@ function renderTable(runs) {
     return `<tr data-run-id="${run.id}" tabindex="0">
       <td><div class="project-cell" style="--project-color:${COLORS[run.project]}"><span class="project-swatch"></span><span class="cell-stack"><strong>${escapeHtml(run.project)}</strong><small>${escapeHtml(run.branch)}</small></span></div></td>
       <td><span class="cell-stack"><span class="run-title" title="${escapeHtml(run.title)}">${escapeHtml(run.title)}</span><small>${escapeHtml(run.workflow)} · #${run.run_number || "?"} · ${formatDate(run.started_at)}</small></span></td>
-      <td><span class="status ${statusClass(run)}">${escapeHtml(run.conclusion || run.status)}</span></td>
+      <td><span class="status ${statusClass(run)}">${escapeHtml(ciConclusion(run) || run.status)}</span></td>
       <td><span class="cell-stack"><span>${metricCell(slowestJob?.duration_ms, formatDuration, slowestJob?.name)}</span><small title="${escapeHtml(slowestJob?.name)}">${escapeHtml(slowestJob?.name || "not collected")}</small></span></td>
       <td><span class="cell-stack"><span>${metricCell(run.tests?.total, formatNumber)}</span><small class="coverage">${run.tests?.jobs_reported || 0}/${run.tests?.jobs_expected || 0} jobs</small></span></td>
       <td>${metricCell(run.duration_ms, formatDuration)}</td>
@@ -299,7 +314,7 @@ function openRun(run) {
   $("#dialogTitle").textContent = run.title;
   $("#dialogMeta").innerHTML = `${escapeHtml(run.workflow)} · run #${run.run_number || "?"} · ${formatDate(run.started_at)} · <a class="metric-link" href="${safeUrl(run.url)}" target="_blank" rel="noreferrer">Open on GitHub ↗</a>`;
   $("#dialogSummary").innerHTML = [
-    ["Result", run.conclusion || run.status], ["CI wall time", formatDuration(run.duration_ms)],
+    ["Result", ciConclusion(run) || run.status], ["CI wall time", formatDuration(run.duration_ms)],
     ["Slowest job", formatDuration(run.job_metrics?.slowest?.duration_ms)],
     ["Runner time", formatDuration(run.job_metrics?.total_runner_ms)],
     ["Measured tests", formatNumber(run.tests?.total)], ["Subjobs", formatNumber(run.job_metrics?.count ?? run.jobs?.length ?? 0)],

@@ -202,3 +202,19 @@ def test_aggregate_run_excludes_metrics_from_an_old_parser() -> None:
 
     assert run["tests"]["total"] == 20
     assert run["tests"]["jobs_reported"] == 1
+
+
+def test_summarize_jobs_preserves_skipped_required_ci() -> None:
+    # GitHub reported success for CI 49079032122, but its required job never ran.
+    summary = summarize_jobs(
+        [
+            {
+                "id": 150969726511,
+                "name": "All required CI lanes",
+                "duration_ms": 0,
+                "status": "completed",
+                "conclusion": "skipped",
+            }
+        ]
+    )
+    assert summary["required_ci_conclusion"] == "skipped"

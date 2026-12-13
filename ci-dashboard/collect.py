@@ -436,6 +436,14 @@ def summarize_jobs(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         "slowest": compact(top[0]) if top else None,
         "top": [compact(job) for job in top],
         "test_jobs": [compact_test(job) for job in test_candidates],
+        "required_ci_conclusion": next(
+            (
+                job.get("conclusion")
+                for job in jobs
+                if job.get("name") == "All required CI lanes"
+            ),
+            None,
+        ),
         "collected_at": utc_now().isoformat(),
     }
 
@@ -552,13 +560,23 @@ def collect_job_metadata(
     """Backfill every run's job timings without downloading or rerunning tests."""
     configs = {project["slug"]: project for project in PROJECTS}
     queues: dict[str, deque[dict[str, Any]]] = defaultdict(deque)
+    seen_archivebox = False
     for run in sorted(
         runs, key=lambda item: item.get("started_at") or "", reverse=True
     ):
         metrics = run.get("job_metrics") or {}
+        needs_archivebox_gate = False
+        if run["project"] == "archivebox" and not seen_archivebox:
+            seen_archivebox = True
+            # Only the newest cached status needs a backfill to fix health.
+            needs_archivebox_gate = (
+                run.get("conclusion") == "success"
+                and "required_ci_conclusion" not in metrics
+            )
         if (
             run.get("status") != "completed"
             or metrics.get("version") != JOB_METRICS_VERSION
+            or needs_archivebox_gate
         ):
             queues[run["project"]].append(run)
 

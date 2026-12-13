@@ -39,6 +39,11 @@ def test_workflow_health_does_not_use_filtered_or_stale_runs(tmp_path: Path) -> 
             "status": "completed",
             "conclusion": conclusion,
             "started_at": (now - timedelta(minutes=index)).isoformat(),
+            **(
+                {"job_metrics": {"required_ci_conclusion": "success"}}
+                if project == "archivebox"
+                else {}
+            ),
         }
         for index, (project, branch, run_id, conclusion) in enumerate(RUNS)
     ]
@@ -58,6 +63,31 @@ def test_workflow_health_does_not_use_filtered_or_stale_runs(tmp_path: Path) -> 
             shutil.copyfile(SITE / name, target / name)
         snapshot["collection"]["errors"] = errors
         (target / "data.json").write_text(json.dumps(snapshot))
+
+    target = tmp_path / "skipped-gate"
+    target.mkdir()
+    for name in ("index.html", "styles.css", "app.js"):
+        shutil.copyfile(SITE / name, target / name)
+    (target / "data.json").write_text(
+        json.dumps(
+            {
+                **snapshot,
+                "collection": {},
+                "runs": [
+                    {
+                        "id": 49079032122,
+                        "project": "archivebox",
+                        "branch": "dev",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "job_metrics": {"required_ci_conclusion": "skipped"},
+                        "started_at": (now + timedelta(seconds=30)).isoformat(),
+                    },
+                    *snapshot["runs"],
+                ],
+            }
+        )
+    )
 
     (tmp_path / "index.html").write_text(
         """<!doctype html><meta charset="utf-8"><output id="result">Not ready</output>
@@ -101,7 +131,12 @@ visit("results", (doc, value) => {
     expect(staleValue.textContent === "3 / 5", "Stale: " + staleValue.textContent);
     expect(staleDoc.querySelector("#healthNote").textContent.includes("1 unknown"),
            "GitHub status should be unknown; PyPI does not affect CI");
-    show("PASS");
+    visit("skipped-gate", (skippedDoc, skippedValue) => {
+      expect(skippedValue.textContent === "3 / 5", "Skipped required CI counted as green: " + skippedValue.textContent);
+      expect(skippedDoc.querySelector('[data-run-id="49079032122"] .status').textContent === "skipped",
+             "Skipped required CI shown as a pass");
+      show("PASS");
+    });
   });
 });
 </script>"""
