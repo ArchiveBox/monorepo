@@ -131,8 +131,9 @@ runs:
         # Keep Actions/API traffic fresh without bypassing release downloads.
         # Broad githubusercontent.com bypasses cached redirects' signed assets,
         # leaving replay with an expired URL and no captured response body.
+        # Workflow artifact downloads are not publishing and use the proxy.
         # HTTPX accepts bare IPv6 addresses in NO_PROXY and rejects bracketed literals.
-        direct="localhost,127.0.0.1,::1,.localhost,.invalid,.test,api.github.com,uploads.github.com,.actions.githubusercontent.com,.blob.core.windows.net"
+        direct="localhost,127.0.0.1,::1,.localhost,.invalid,.test,api.github.com,uploads.github.com,.actions.githubusercontent.com"
         no_proxy="$direct${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
         {
           printf 'HTTP_PROXY=%s\nHTTPS_PROXY=%s\nhttp_proxy=%s\nhttps_proxy=%s\n' \

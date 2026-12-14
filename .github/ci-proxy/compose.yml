@@ -37,6 +37,8 @@ services:
       - --data=/data
       - --no-record
       - --no-replay
+      # Actions results are fresh per run and must not be captured for replay.
+      - '--cache-exclude=\A(?i-u:https://productionresultssa[0-9]+\.blob\.core\.windows\.net)(?::443)?/actions-results/[^/?]+/[^/?]+/artifacts/[^/?]+\.zip(?:\?.*)?\z'
       - --public-only
       - --cache-gb=100
       - --body-limit=1073741824
