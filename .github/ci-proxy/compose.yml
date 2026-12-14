@@ -37,6 +37,9 @@ services:
       - --data=/data
       - --no-record
       - --no-replay
+      # Requires the engine's pre-response exclusion (archivebox-proxy 241c4c1).
+      # Never capture the Docker Hub issuer endpoint on this cache-only listener.
+      - '--cache-exclude=\A(?i-u:https://auth\.docker\.io)(?::443)?/token(?:\?.*)?\z'
       - --public-only
       - --cache-gb=100
       - --body-limit=1073741824
