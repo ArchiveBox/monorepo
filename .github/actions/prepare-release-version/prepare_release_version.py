@@ -83,15 +83,16 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def remote_owner(ref: str) -> str | None:
-    output = git("ls-remote", "origin", ref)
-    return output.split()[0] if output else None
+def remote_refs(branch: str) -> dict[str, str]:
+    # One advertisement keeps candidate and release ownership consistent while
+    # other jobs publish tags. Include peeled annotated tags as well as lightweight tags.
+    lines = git("ls-remote", "origin", f"refs/heads/{branch}", "refs/tags/*").splitlines()
+    return {ref: oid for oid, ref in (line.split() for line in lines)}
 
 
-def latest_stable_version(tag_prefix: str) -> str | None:
+def latest_stable_version(tag_prefix: str, refs: dict[str, str]) -> str | None:
     versions = []
-    for line in git("ls-remote", "--tags", "origin", f"refs/tags/{tag_prefix}*").splitlines():
-        ref = line.split()[-1].removesuffix("^{}")
+    for ref in refs:
         match = re.fullmatch(rf"refs/tags/{re.escape(tag_prefix)}(\d+\.\d+\.\d+)", ref)
         if match:
             versions.append(match.group(1))
@@ -114,11 +115,13 @@ def registry_exists(package: str, version: str) -> bool:
         if error.code == 404:
             return False
         raise
-def state_for(package: str, version: str, tag_prefix: str) -> VersionState:
+
+
+def state_for(package: str, version: str, tag_prefix: str, refs: dict[str, str]) -> VersionState:
     return VersionState(
-        candidate_owner=remote_owner(f"refs/tags/release-candidate/{version}"),
-        release_owner=remote_owner(f"refs/tags/{tag_prefix}{version}^{{}}")
-        or remote_owner(f"refs/tags/{tag_prefix}{version}"),
+        candidate_owner=refs.get(f"refs/tags/release-candidate/{version}"),
+        release_owner=refs.get(f"refs/tags/{tag_prefix}{version}^{{}}")
+        or refs.get(f"refs/tags/{tag_prefix}{version}"),
         registry_exists=registry_exists(package, version),
     )
 
@@ -135,7 +138,8 @@ def main() -> None:
     tag_prefix = os.environ["RELEASE_TAG_PREFIX"]
     scheme = os.environ["RELEASE_VERSION_SCHEME"]
     head = git("rev-parse", "HEAD")
-    remote_head = remote_owner(f"refs/heads/{branch}")
+    refs = remote_refs(branch)
+    remote_head = refs.get(f"refs/heads/{branch}")
     source_version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
     version = source_version
     if not VERSION_RE.fullmatch(version):
@@ -150,20 +154,20 @@ def main() -> None:
     _, _, patch, rc = VERSION_RE.fullmatch(version).groups()
     if int(patch) >= 1000 or int(rc or 0) >= 1000:
         version = increment(version.split("rc", 1)[0], "patch") + ("rc1" if rc is not None else "")
-    stable_version = latest_stable_version(tag_prefix)
+    stable_version = latest_stable_version(tag_prefix, refs)
     if scheme == "patch":
         version = stable_candidate(version, stable_version)
     version_after_stable = next_rc_after_stable(version, stable_version) if scheme == "rc" else None
     if version_after_stable is not None:
         version = version_after_stable
-        while classify(head, state_for(package, version, tag_prefix)) == "occupied":
+        while classify(head, state_for(package, version, tag_prefix, refs)) == "occupied":
             version = increment(version, scheme)
         action = "bump"
     else:
-        action = classify(head, state_for(package, version, tag_prefix))
+        action = classify(head, state_for(package, version, tag_prefix, refs))
     while action == "occupied":
         version = increment(version, scheme)
-        action = classify(head, state_for(package, version, tag_prefix))
+        action = classify(head, state_for(package, version, tag_prefix, refs))
     output(
         action="bump" if version != source_version else action,
         version=version,

@@ -143,3 +143,33 @@ def test_archivebox_cascade_dispatches_clients_only_for_stable_releases(tmp_path
     edge = tomllib.loads((root / ".github/release-graph.toml").read_text())["packages"]["archivebox"]
     for key in ("dispatch_repositories", "dispatch_workflows"):
         assert actual[key] == ("" if "rc" in version else ",".join(edge[key]))
+
+
+def test_remote_refs_read_branch_candidates_and_peeled_releases_together(tmp_path):
+    # Use a real upload-pack and Git's trace so a second ref advertisement is observable.
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    git("remote", "add", "origin", ".")
+    identity = ("-c", "user.name=ArchiveBox", "-c", "user.email=archivebox@archivebox.io")
+    git(*identity, "commit", "-qm", "initial", "--allow-empty", "--no-gpg-sign")
+    head = git("rev-parse", "HEAD")
+    git(*identity, "tag", "--no-sign", "-a", "v1.9.2", "-m", "release")
+    git("tag", "--no-sign", "v1.10.1")
+    git("tag", "--no-sign", "release-candidate/1.10.2")
+    git("tag", "--no-sign", "v1.10.2rc1")
+    trace = tmp_path / "git.trace"
+    script = textwrap.dedent(f"""
+        import runpy
+        module = runpy.run_path({str(PATH.resolve())!r})
+        refs = module["remote_refs"]("main")
+        assert refs["refs/heads/main"] == {head!r}
+        assert refs["refs/tags/release-candidate/1.10.2"] == {head!r}
+        assert refs["refs/tags/v1.9.2^{{}}"] == {head!r}
+        assert refs["refs/tags/v1.9.2"] != {head!r}
+        assert refs["refs/tags/v1.10.1"] == {head!r}
+        assert module["latest_stable_version"]("v", refs) == "1.10.1"
+    """)
+    subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env={**os.environ, "GIT_TRACE": str(trace)}, check=True)
+    assert trace.read_text().count("built-in: git ls-remote") == 1
