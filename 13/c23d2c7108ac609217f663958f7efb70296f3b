@@ -1,0 +1,14 @@
+.github/ci-proxy/rules.json
+  h_923c208e183a7b 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "13c23d2c7108ac609217f663958f7efb70296f3b",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
