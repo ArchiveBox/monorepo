@@ -1,9 +1,12 @@
 name: Select online CI runner pool
-description: Queue eligible work on ugNAS even when every worker is busy
+description: Route overflow to GitHub-hosted Linux when local runners are busy
 inputs:
   github-token:
     description: Token with permission to read the organization's runners
     required: true
+  max-jobs:
+    description: Optional upper bound on local matrix jobs
+    required: false
 outputs:
   use-runner:
     description: Runner labels for eligible Linux jobs
@@ -11,26 +14,52 @@ outputs:
   online-runners:
     description: Number of online ugNAS Linux runners, including busy runners
     value: ${{ steps.select.outputs.online-runners }}
+  idle-runners:
+    description: Online ugNAS Linux runners available for a new job at discovery
+    value: ${{ steps.select.outputs.idle-runners }}
+  local-jobs:
+    description: Idle slots within the repository's local CI budget
+    value: ${{ steps.select.outputs.local-jobs }}
 runs:
   using: composite
   steps:
     - id: select
       shell: bash
       env:
+        MAX_JOBS: ${{ inputs.max-jobs }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         labels='["ubuntu-26.04"]'
-        # Busy workers can accept queued jobs. Only offline workers are unusable.
-        if online=$(gh api --paginate --slurp 'orgs/ArchiveBox/actions/runners?per_page=100' | \
-          jq '[.[].runners[] | select(.status == "online") | select(([.labels[].name] | index("self-hosted")) != null) | select(([.labels[].name] | index("ugnas-linux")) != null)] | length'); then
-          if (( online > 0 )); then
+        # Read both counts from one paginated response. A busy listener has
+        # no free slot for this matrix even though its status is online.
+        if counts=$(gh api --paginate --slurp 'orgs/ArchiveBox/actions/runners?per_page=100' | \
+          jq -er '[.[].runners[] | select(.status == "online")
+            | select(any(.labels[]; .name == "self-hosted"))
+            | select(any(.labels[]; .name == "ugnas-linux"))]
+            | [length, (map(select(.busy == false)) | length)] | @tsv'); then
+          read -r online idle <<< "$counts"
+          if (( idle > 0 )); then
             labels='["self-hosted","ugnas-linux"]'
           fi
-          echo "Online ugNAS workers: $online (busy workers remain eligible)"
+          echo "Idle ugNAS workers: $idle of $online online"
         else
           online=0
+          idle=0
           echo '::warning::Runner availability API failed; using GitHub-hosted Linux'
         fi
+        # Only reserve one wave. Leave longer jobs on hosted Linux and
+        # honor a smaller budget if the repository has one configured.
+        jobs=$idle
+        if [[ -n "${MAX_JOBS:-}" ]]; then
+          if [[ ! "$MAX_JOBS" =~ ^[0-9]+$ ]]; then
+            echo '::warning::Invalid CI budget; using GitHub-hosted Linux'
+            jobs=0
+          elif (( 10#$MAX_JOBS < idle )); then
+            jobs=$((10#$MAX_JOBS))
+          fi
+        fi
+        echo "local-jobs=$jobs" >> "$GITHUB_OUTPUT"
+        echo "idle-runners=$idle" >> "$GITHUB_OUTPUT"
         echo "use-runner=$labels" >> "$GITHUB_OUTPUT"
         echo "online-runners=$online" >> "$GITHUB_OUTPUT"
         echo "Selected runner labels: $labels"
