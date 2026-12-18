@@ -1,0 +1,23 @@
+.github/release-graph.toml
+  s_8e9723319aa27b::t_c72f161760243d 38-40
+.github/workflows/cascade-release.yml
+  s_8e9723319aa27b::t_c72f161760243d 104-139
+.github/actions/prepare-release-version/test_prepare_release_version.py
+  s_8e9723319aa27b::t_e6fdff3aacd861 146-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "637ae298b9511543f6a060821c9b1bdffb81b0d1",
+  "prompts": {},
+  "sessions": {
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
