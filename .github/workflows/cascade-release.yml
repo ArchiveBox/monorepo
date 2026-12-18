@@ -101,6 +101,42 @@ jobs:
                   print(f"{key}={value}", file=stream)
           PY
 
+      - name: Notify consumers of the promoted ArchiveBox dev image
+        if: steps.edge.outputs.dev_dispatch_repositories != ''
+        env:
+          GH_TOKEN: ${{ secrets.release_token }}
+          DISPATCH_REPOSITORIES: ${{ steps.edge.outputs.dev_dispatch_repositories }}
+          DISPATCH_WORKFLOWS: ${{ steps.edge.outputs.dev_dispatch_workflows }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.event.inputs.release_sha }}
+        run: |
+          set -Eeuo pipefail
+          # The publisher verifies both tags before calling the cascade. A
+          # stable release can also move :dev, or leave it on a newer commit.
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          arm_digest() {
+            docker buildx imagetools inspect "ghcr.io/archivebox/archivebox:$1" --raw |
+              jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest'
+          }
+          digest=$(arm_digest "sha-${RELEASE_SHA:0:12}")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          promoted=$(arm_digest dev)
+          if [[ "$digest" != "$promoted" ]]; then
+            echo "Skipping $digest because :dev points to $promoted"
+            exit 0
+          fi
+          IFS=',' read -ra repositories <<< "$DISPATCH_REPOSITORIES"
+          IFS=',' read -ra workflows <<< "$DISPATCH_WORKFLOWS"
+          test "${#repositories[@]}" -eq "${#workflows[@]}"
+          for index in "${!repositories[@]}"; do
+            repository="${repositories[$index]}"
+            workflow="${workflows[$index]}"
+            gh api "repos/$repository/actions/workflows/$workflow/dispatches" \
+              --method POST -H "X-GitHub-Api-Version: 2026-03-10" \
+              -f ref=main -f "inputs[archivebox_dev_digest]=$digest" |
+              jq -er '.workflow_run_id'
+            echo "Dispatched $repository for :dev@$digest"
+          done
+
       - name: Checkout exact released dependency set
         if: steps.edge.outputs.downstream_repository != '' || steps.edge.outputs.dispatch_repositories != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
