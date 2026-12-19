@@ -40,7 +40,7 @@ services:
       - --public-only
       - --cache-gb=100
       - --body-limit=1073741824
-      - --cache-key-headers=*
+      - --cache-key-headers=range,if-range,accept-encoding
       - --cache-ttl=259200
       - --rules=/etc/archivebox-proxy/rules.json
     networks: [public]
