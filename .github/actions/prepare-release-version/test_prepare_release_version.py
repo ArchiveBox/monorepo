@@ -144,9 +144,9 @@ def test_archivebox_cascade_dispatches_clients_only_for_stable_releases(tmp_path
     for key in ("dispatch_repositories", "dispatch_workflows"):
         assert actual[key] == ("" if "rc" in version else ",".join(edge[key]))
     # A stable release can also move :dev. The registry check decides whether
-    # these two workflows should run, independently of the stable app rollout.
-    assert actual["dev_dispatch_repositories"] == "ArchiveBox/archivebox-unkernel,ArchiveBox/ios-archivebox"
-    assert actual["dev_dispatch_workflows"] == "release-live.yml,release.yml"
+    # these workflows should run, independently of the stable app rollout.
+    assert actual["dev_dispatch_repositories"] == "ArchiveBox/archivebox-unkernel,ArchiveBox/ios-archivebox,ArchiveBox/archivebox-windows"
+    assert actual["dev_dispatch_workflows"] == "release-live.yml,release.yml,windows.yml"
 
 
 def test_remote_refs_read_branch_candidates_and_peeled_releases_together(tmp_path):
