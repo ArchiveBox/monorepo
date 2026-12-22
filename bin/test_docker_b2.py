@@ -7,6 +7,7 @@ run leaves its captures in the printed test prefix for inspection.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -156,32 +157,50 @@ def main():
         ]
         for job in jobs:
             job.result()
-    verify(remote, catalogs, args.urls)
+    verify(remote, mount, images["abx-dl"], catalogs, args.urls)
 
 
-def verify(remote, catalogs, expected_urls):
-    # rclone writes back asynchronously. Read through an independent B2
-    # client after the containers exit, never through the mount's VFS cache.
+def verify(remote, mount, image, catalogs, expected_urls):
+    # A partial index.jsonl can already exist on B2 when the last hook exits.
+    # Compare the finished bytes on the Docker host with a separate B2 download.
+    patterns = {"abx-dl": "abx-dl/*", "archivebox": "archivebox/users/*/snapshots/*/*/*"}
+    paths = [f"{pattern}/{path}" for pattern in patterns.values() for path in ("index.jsonl", *OUTPUTS)]
+    checksums = subprocess.check_output(
+        [
+            *DOCKER,
+            "--network=none",
+            "-v",
+            f"{mount}:/out:ro",
+            "-w",
+            "/out",
+            "--entrypoint",
+            "bash",
+            image,
+            "-ec",
+            "sha256sum " + " ".join(paths),
+        ],
+        text=True,
+    )
+    expected = {path: digest for digest, path in (line.split("  ", 1) for line in checksums.splitlines())}
+    assert len(expected) == len(paths) * len(expected_urls)
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        patterns = {"abx-dl": "abx-dl/*", "archivebox": "archivebox/users/*/snapshots/*/*/*"}
-        includes = [
-            arg
-            for pattern in patterns.values()
-            for path in ("index.jsonl", *OUTPUTS)
-            for arg in ("--include", f"/{pattern}/{path}")
-        ]
+        includes = [arg for path in paths for arg in ("--include", f"/{path}")]
         deadline = time.monotonic() + 180
         while True:
             subprocess.run(["rclone", "copy", "--fast-list", *includes, remote, tmp], check=True)
-            if all(
-                all(len(list(root.glob(f"{pattern}/{path}"))) == len(expected_urls) for path in ("index.jsonl", *OUTPUTS))
-                for pattern in patterns.values()
-            ):
+            pending = []
+            for path, digest in expected.items():
+                if (root / path).is_file():
+                    with (root / path).open("rb") as file:
+                        if hashlib.file_digest(file, "sha256").hexdigest() == digest:
+                            continue
+                pending.append(path)
+            if not pending:
                 break
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"Missing B2 objects in {remote}")
+                raise TimeoutError(f"Missing or different B2 objects in {remote}: {pending}")
             time.sleep(5)
         for runtime, plugins in catalogs.items():
             print(runtime)
