@@ -1,0 +1,20 @@
+bin/test_docker_b2.py
+  s_b868b0e75c8898::t_426437967eb077 4-6,61,82,157,174
+  s_b868b0e75c8898::t_c7fe289b58a92c 35,62,81,83,172-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bb40386f9f6ae81d9e6b92cef25eb6a345b2083",
+  "prompts": {},
+  "sessions": {
+    "s_b868b0e75c8898": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c74-abf3-7342-834c-37abbc48ff7d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
