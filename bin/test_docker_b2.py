@@ -1,8 +1,9 @@
 """Run both published images against a mounted B2 test directory.
 
 uv run --no-project --with pillow python bin/test_docker_b2.py /mnt/b2 b2:bucket/test URL [URL ...]
-The Docker host mount and rclone path must point at the same directory. Each
-run leaves its captures in the printed test prefix for inspection.
+Mount the same B2 directory on the Docker host with rclone mount --links.
+Response aliases, SQLite search and OpenTimestamps need symlinks. Each run
+leaves its captures in the printed test prefix for inspection.
 """
 
 import argparse
@@ -31,7 +32,7 @@ OUTPUTS = (
 )
 
 
-def catalog(image, runtime):
+def catalog(image, runtime, excluded=()):
     # Use the installed catalog, including opt-ins. --plugins alone leaves
     # disabled-by-default abx-dl hooks out of the actual execution plan.
     code = """
@@ -57,6 +58,8 @@ if sys.argv[1] == "archivebox":
         assert hit["id"] == "archivebox" and hit["score"] > 0.99, hit
     assert {p.name for p in index_root().iterdir()} == {"minilm", "browservec", "runtime.lock"}
 plugins = PluginCatalog.discover(runtime=sys.argv[1])
+# Filter before selecting flags so opt-ins and the expected hooks stay in sync.
+plugins = {name: plugin for name, plugin in plugins.items() if name not in sys.argv[2:]}
 print(json.dumps({
     "names": list(plugins),
     "flags": [p.enabled_key for p in plugins.values() if p.enabled_key in p.config.properties and
@@ -75,7 +78,9 @@ print(json.dumps({
         "/usr/bin/uv",
         image,
     ]
-    plugins = json.loads(subprocess.check_output([*command, "run", "--no-project", "python", "-c", code, runtime]))
+    plugins = json.loads(
+        subprocess.check_output([*command, "run", "--no-project", "python", "-c", code, runtime, *excluded])
+    )
     volumes = subprocess.check_output(["docker", "image", "inspect", "--format", "{{json .Config.Volumes}}", image])
     assert set(json.loads(volumes) or {}) <= ({"/out", "/data"} if runtime == "archivebox" else {"/out"}), volumes
     return plugins
@@ -149,6 +154,7 @@ def main():
     parser.add_argument("mount", type=Path)
     parser.add_argument("remote")
     parser.add_argument("urls", nargs="+")
+    parser.add_argument("--exclude-plugin", action="append", default=[], help="Omit a plugin by name (repeatable)")
     parser.add_argument("--env-file", help="Docker environment file for plugin settings")
     parser.add_argument("--abx-dl", default="archivebox/abx-dl:main-unstable")
     parser.add_argument("--archivebox", default="archivebox/archivebox:dev-unstable")
@@ -163,7 +169,9 @@ def main():
     remote = f"{args.remote.rstrip('/')}/{prefix}"
     print(remote, flush=True)
     images = {"archivebox": args.archivebox, "abx-dl": args.abx_dl}
-    catalogs = {runtime: catalog(image, runtime) for runtime, image in images.items()}
+    if args.exclude_plugin:
+        print("Excluded plugins:", ", ".join(args.exclude_plugin), flush=True)
+    catalogs = {runtime: catalog(image, runtime, args.exclude_plugin) for runtime, image in images.items()}
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = [
             pool.submit(capture, runtime, image, catalogs[runtime], mount / runtime, args.urls, args.env_file)
