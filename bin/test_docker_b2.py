@@ -39,9 +39,23 @@ import json, sys
 from abx_dl.catalog import PluginCatalog
 if sys.argv[1] == "archivebox":
     import os
-    from abx_plugins.plugins.search_backend_word2vec.setup_runtime import verify_installed
+    from pathlib import Path
+    from abx_plugins.plugins.base.utils import load_required_binary_from_config
+    from abx_plugins.plugins.search_backend_word2vec.search import PLUGIN_DIR, index_text, rank, index_root
+    # A cold collection must be able to embed and rank with either preset,
+    # even when no writable abxpkg cache or package registry is available.
+    for name in ("archivebox-word2vec-runtime", "word2vec-weights"):
+        binary = load_required_binary_from_config(name, PLUGIN_DIR / "config.json", install=False)
+        assert binary.loaded_binprovider.name == "bash"
+        assert Path(binary.loaded_abspath).is_relative_to(Path(os.environ["ABXPKG_LIB_DIR"]))
     os.environ["SEARCH_BACKEND_WORD2VEC_ENABLED"] = "True"
-    verify_installed()
+    os.environ["DATA_DIR"] = "/tmp/data"
+    for model in ("MiniLM", "BrowserVec built-in"):
+        os.environ["SEARCH_BACKEND_WORD2VEC_MODEL"] = model
+        index_text("archivebox", "ArchiveBox web archiving")
+        hit, = rank("ArchiveBox web archiving", None)
+        assert hit["id"] == "archivebox" and hit["score"] > 0.99, hit
+    assert {p.name for p in index_root().iterdir()} == {"minilm", "browservec", "runtime.lock"}
 plugins = PluginCatalog.discover(runtime=sys.argv[1])
 print(json.dumps({
     "names": list(plugins),
