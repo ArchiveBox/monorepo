@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import tempfile
 import time
 import tomllib
 import urllib.error
@@ -83,16 +84,62 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def archivebox_build_settings(revision: str) -> dict:
+    config = tomllib.loads(git("show", f"{revision}:pyproject.toml"))
+    # Ignore documentation, test groups and developer tools in the same file
+    # as the package's entry points, dependencies and build configuration.
+    for key in ("urls", "readme", "authors", "description", "classifiers", "keywords"):
+        config["project"].pop(key, None)
+    config.pop("dependency-groups", None)
+    for key in ("bumpver", "codespell", "coverage", "pyright", "pytest", "ruff", "ty"):
+        config.get("tool", {}).pop(key, None)
+    return {key: value for key, value in config.items() if value}
+
+
+def archivebox_dependencies(revision: str) -> bytes:
+    # The lock also contains test and documentation tools. Let uv resolve
+    # markers and transitive dependencies from the lock, including all extras.
+    with tempfile.TemporaryDirectory() as directory:
+        for filename in ("pyproject.toml", "uv.lock"):
+            Path(directory, filename).write_text(git("show", f"{revision}:{filename}"))
+        return subprocess.check_output(
+            ["uv", "export", "--frozen", "--offline", "--no-dev", "--all-extras", "--no-header", "--no-annotate"],
+            cwd=directory,
+        )
+
+
 def archivebox_release_changed(before: str, head: str) -> bool:
     # Compose configures an existing image. Only changes to the server package
     # or image itself should reserve a new stable version. Include deletions
     # even when Git would detect a rename into docs or tests.
-    return bool(git(
-        "diff", "--no-renames", "--name-only", before, head, "--",
-        "archivebox/", "etc/", "pyproject.toml", "uv.lock", "pdm_build.py",
-        "Dockerfile", ".dockerignore", "bin/docker_entrypoint.sh", "bin/docker_healthcheck.py",
-        ":!**/tests/**", ":!*.md", ":!archivebox/.flake8",
-    ))
+    paths = set(
+        git(
+            "diff",
+            "--no-renames",
+            "--name-only",
+            before,
+            head,
+            "--",
+            "archivebox/",
+            "etc/sonic.cfg",
+            "etc/package.json",
+            "pyproject.toml",
+            "uv.lock",
+            "pdm_build.py",
+            "Dockerfile",
+            ".dockerignore",
+            "bin/docker_entrypoint.sh",
+            "bin/docker_healthcheck.py",
+            ":!**/tests/**",
+            ":!**/README.md",
+            ":!archivebox/.flake8",
+        ).splitlines()
+    )
+    if paths - {"pyproject.toml", "uv.lock"}:
+        return True
+    if "pyproject.toml" in paths and archivebox_build_settings(before) != archivebox_build_settings(head):
+        return True
+    return "uv.lock" in paths and archivebox_dependencies(before) != archivebox_dependencies(head)
 
 
 def remote_refs(branch: str) -> dict[str, str]:
