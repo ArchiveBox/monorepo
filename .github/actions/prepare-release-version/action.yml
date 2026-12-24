@@ -18,7 +18,7 @@ inputs:
 
 outputs:
   action:
-    description: ready, reserved, bumped, or stale
+    description: ready, reserved, bumped, unchanged, or stale
     value: ${{ steps.apply.outputs.action }}
   version:
     description: Version owned by the prepared commit
@@ -40,6 +40,7 @@ runs:
         RELEASE_BRANCH: ${{ inputs.branch }}
         RELEASE_TAG_PREFIX: ${{ inputs.tag-prefix }}
         RELEASE_VERSION_SCHEME: ${{ inputs.version-scheme }}
+        RELEASE_BEFORE: ${{ github.event.before }}
       run: uv run --no-cache --no-project python "${{ github.action_path }}/prepare_release_version.py"
 
     - name: Reserve or bump version
@@ -52,7 +53,7 @@ runs:
         CANDIDATE_TAG: ${{ steps.plan.outputs.candidate_tag }}
       run: |
         set -Eeuo pipefail
-        if [[ "$ACTION" == ready || "$ACTION" == stale ]]; then
+        if [[ "$ACTION" == ready || "$ACTION" == stale || "$ACTION" == unchanged ]]; then
           echo "action=$ACTION" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           exit 0

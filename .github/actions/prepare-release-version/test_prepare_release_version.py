@@ -149,6 +149,67 @@ def test_archivebox_cascade_dispatches_clients_only_for_stable_releases(tmp_path
     assert actual["dev_dispatch_workflows"] == "release-live.yml,release.yml,windows.yml"
 
 
+def test_archivebox_main_requires_a_package_or_image_change(tmp_path):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def commit(message):
+        git("add", "-A")
+        git("commit", "-qm", message, "--no-gpg-sign")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "ArchiveBox")
+    git("config", "user.email", "archivebox@archivebox.io")
+    git("remote", "add", "origin", ".")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "archivebox"\nversion = "0.9.77"\n')
+    package = tmp_path / "archivebox"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    stable = commit("Release")
+    git("tag", "--no-sign", "v0.9.77")
+
+    def check_unchanged(before):
+        output = tmp_path.parent / (tmp_path.name + ".output")
+        output.write_text("")
+        subprocess.run(
+            [sys.executable, str(PATH.resolve())], cwd=tmp_path, check=True,
+            env={**os.environ, "RELEASE_PACKAGE": "archivebox", "RELEASE_BRANCH": "main",
+                 "RELEASE_TAG_PREFIX": "v", "RELEASE_VERSION_SCHEME": "patch",
+                 "RELEASE_BEFORE": before, "GITHUB_OUTPUT": str(output)},
+        )
+        assert output.read_text().splitlines() == ["action=unchanged", "version=0.9.77"]
+
+    before = stable
+    for path in ("README.md", "docs/Install.md", "docker-compose.yml", "publicsite/screenshots/index.html",
+                 "archivebox/README.md", "archivebox/tests/test_release_workflow.py"):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+        after = commit(path)
+        check_unchanged(before)
+        before = after
+
+    # Check a whole push, including a code deletion followed by a docs-only commit.
+    (package / "__init__.py").unlink()
+    code = commit("Remove package file")
+    (tmp_path / "README.md").unlink()
+    docs = commit("Remove README")
+    check_unchanged(code)
+    subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(f"""
+            import runpy
+            changed = runpy.run_path({str(PATH.resolve())!r})["archivebox_release_changed"]
+            assert changed({before!r}, {docs!r})
+            assert changed({stable!r}, {code!r})
+        """)],
+        cwd=tmp_path, check=True,
+    )
+    git("restore", "--source", stable, "--", "archivebox/__init__.py")
+    commit("Restore the published code while keeping documentation")
+    check_unchanged(docs)
+
+
 def test_remote_refs_read_branch_candidates_and_peeled_releases_together(tmp_path):
     # Use a real upload-pack and Git's trace so a second ref advertisement is observable.
     def git(*args):

@@ -83,6 +83,18 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def archivebox_release_changed(before: str, head: str) -> bool:
+    # Compose configures an existing image. Only changes to the server package
+    # or image itself should reserve a new stable version. Include deletions
+    # even when Git would detect a rename into docs or tests.
+    return bool(git(
+        "diff", "--no-renames", "--name-only", before, head, "--",
+        "archivebox/", "etc/", "pyproject.toml", "uv.lock", "pdm_build.py",
+        "Dockerfile", ".dockerignore", "bin/docker_entrypoint.sh", "bin/docker_healthcheck.py",
+        ":!**/tests/**", ":!*.md", ":!archivebox/.flake8",
+    ))
+
+
 def remote_refs(branch: str) -> dict[str, str]:
     # One advertisement keeps candidate and release ownership consistent while
     # other jobs publish tags. Include peeled annotated tags as well as lightweight tags.
@@ -148,13 +160,24 @@ def main() -> None:
         output(action="stale", version=version, candidate_tag=f"release-candidate/{version}")
         return
 
+    stable_version = latest_stable_version(tag_prefix, refs)
+    if package == "archivebox" and branch == "main":
+        # Compare the whole push so a docs-only commit cannot retry an earlier
+        # failed release. Restoring the published code must not bump it either.
+        before = os.environ["RELEASE_BEFORE"]
+        if not archivebox_release_changed(before, head) or (
+            stable_version and not archivebox_release_changed(f"refs/tags/{tag_prefix}{stable_version}", head)
+        ):
+            print("No stable ArchiveBox package or image changes. Keeping the current version.")
+            output(action="unchanged", version=version)
+            return
+
     # Reservation can accept a manually chosen, still-unused source version.
     # Apply the same bounds there so an oversized counter cannot bypass the
     # increment rules merely because no tag or registry release exists yet.
     _, _, patch, rc = VERSION_RE.fullmatch(version).groups()
     if int(patch) >= 1000 or int(rc or 0) >= 1000:
         version = increment(version.split("rc", 1)[0], "patch") + ("rc1" if rc is not None else "")
-    stable_version = latest_stable_version(tag_prefix, refs)
     if scheme == "patch":
         version = stable_candidate(version, stable_version)
     version_after_stable = next_rc_after_stable(version, stable_version) if scheme == "rc" else None
