@@ -179,11 +179,17 @@ runs:
           echo "::error title=archivebox-proxy browser setup failed::Unsupported Chrome trust store on $RUNNER_OS."
           exit 1
         fi
-        # Let Chrome resolve reserved test names locally so DNS failures and resolver rules keep their semantics.
-        args="$(jq -c --arg proxy "--proxy-server=$HTTPS_PROXY" '
+        # Chrome ignores NO_PROXY when given --proxy-server. Keep live API
+        # requests (including embedded GitHub threads) on the same route as
+        # other clients. Chromium expects wildcards and bracketed IPv6 hosts.
+        args="$(jq -c --arg proxy "--proxy-server=$HTTPS_PROXY" --arg direct "$NO_PROXY" '
           "--proxy-bypass-list=" as $flag
+          | ($direct | split(",") | map(
+              select(length > 0)
+              | if startswith(".") then "*" + . elif . == "::1" then "[::1]" else . end
+            )) as $bypass
           | map(select(startswith($flag)) | ltrimstr($flag)) as $existing
           | map(select(startswith($flag) | not))
-            + [$proxy, ($flag + (($existing + ["*.invalid", "*.test", "tlsnotary.archivebox.io"]) | join(";")))]
+            + [$proxy, ($flag + (($existing + $bypass) | join(";")))]
         ' <<<"${CHROME_ARGS_EXTRA:-[]}")"
         printf 'CHROME_ARGS_EXTRA=%s\n' "$args" >> "$GITHUB_ENV"
