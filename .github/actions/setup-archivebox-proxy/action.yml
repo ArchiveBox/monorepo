@@ -132,7 +132,10 @@ runs:
         # Broad githubusercontent.com bypasses cached redirects' signed assets,
         # leaving replay with an expired URL and no captured response body.
         # HTTPX accepts bare IPv6 addresses in NO_PROXY and rejects bracketed literals.
-        direct="localhost,127.0.0.1,::1,.localhost,.invalid,.test,api.github.com,uploads.github.com,.actions.githubusercontent.com,.blob.core.windows.net"
+        # TLSNotary exchanges live WebSocket messages with a short-lived
+        # verifier session. Relaying each round through the cache can exceed
+        # the verifier deadline. Keep the control requests on the same route.
+        direct="localhost,127.0.0.1,::1,.localhost,.invalid,.test,api.github.com,uploads.github.com,.actions.githubusercontent.com,.blob.core.windows.net,tlsnotary.archivebox.io"
         no_proxy="$direct${NO_PROXY:+,$NO_PROXY}${no_proxy:+,$no_proxy}"
         {
           printf 'HTTP_PROXY=%s\nHTTPS_PROXY=%s\nhttp_proxy=%s\nhttps_proxy=%s\n' \
@@ -181,6 +184,6 @@ runs:
           "--proxy-bypass-list=" as $flag
           | map(select(startswith($flag)) | ltrimstr($flag)) as $existing
           | map(select(startswith($flag) | not))
-            + [$proxy, ($flag + (($existing + ["*.invalid", "*.test"]) | join(";")))]
+            + [$proxy, ($flag + (($existing + ["*.invalid", "*.test", "tlsnotary.archivebox.io"]) | join(";")))]
         ' <<<"${CHROME_ARGS_EXTRA:-[]}")"
         printf 'CHROME_ARGS_EXTRA=%s\n' "$args" >> "$GITHUB_ENV"
