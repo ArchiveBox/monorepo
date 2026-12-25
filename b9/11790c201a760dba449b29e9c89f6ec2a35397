@@ -1,0 +1,19 @@
+.github/actions/setup-archivebox-proxy/action.yml
+  s_557010352b5004::t_603c89b15b420d 182-185,187-190,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b911790c201a760dba449b29e9c89f6ec2a35397",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
