@@ -1,0 +1,33 @@
+.github/pages/plugins.py
+  s_5ec7e1aa914d69::t_e55a6064e94163 320,323-327
+  s_fd8d2e6184ef9f::t_dfbc2773b6b71e 265-267
+  s_fd8d2e6184ef9f::t_1de522c6ffb77a 87-95,98-101,264,282-285
+  s_fd8d2e6184ef9f::t_f52b61533e9157 286-290,317-319
+  s_fd8d2e6184ef9f::t_b032bfccbb85b2 268-271,328-331
+.github/pages/catalog.js
+  s_fd8d2e6184ef9f::t_dae994af9cfed8 104-106,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d12f00028fcfa42db25156d7caf64e4d725c678b",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_fd8d2e6184ef9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b09c-1ce2-7c93-a79f-895e8722db68",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
