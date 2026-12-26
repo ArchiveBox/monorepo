@@ -1,0 +1,46 @@
+.github/pages/manual.css
+  s_fd8d2e6184ef9f::t_51cbdb1de5a9da 23
+.github/pages/build.py
+  s_fd8d2e6184ef9f::t_51cbdb1de5a9da 417-420
+  s_fd8d2e6184ef9f::t_473484f61d0f09 668-681,691-693,699-702,712,743,930-931
+  s_dd342cc13f6238::t_3867895f87a5cf 682-687,689-690,716
+  s_fd8d2e6184ef9f::t_4c5b29704257f0 25,694-698,703-710,719,722,793
+  s_fd8d2e6184ef9f::t_1843e5979568fd 403-406,421-426
+  s_fd8d2e6184ef9f::t_365757ee63f221 688,713-714
+.github/pages/catalog.js
+  s_fd8d2e6184ef9f::t_723789ef2a52a5 2,7,9-118,126,133-134,141-145,147-148,156-188
+.github/pages/manual.py
+  s_fd8d2e6184ef9f::t_51cbdb1de5a9da 313-317
+.github/pages/plugins.py
+  s_fd8d2e6184ef9f::t_6750c7574a523e 7,16-37,39,48-56,64
+  s_dd342cc13f6238::t_3867895f87a5cf 40-47,57-63
+  s_dd342cc13f6238::t_8310d88cbf510b 38,65-66
+.github/pages/catalog.css
+  s_dd342cc13f6238::t_3867895f87a5cf 73-89
+  s_fd8d2e6184ef9f::t_f1426eb91feecc 1-17,19-67,69-72
+  s_fd8d2e6184ef9f::t_24b3d63f5e6f86 18,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ec762f4b7c0e80de7559979cc10745e74cbe42d",
+  "prompts": {},
+  "sessions": {
+    "s_dd342cc13f6238": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b0a9-c60a-7540-97bb-32a14fc67d2f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_fd8d2e6184ef9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b09c-1ce2-7c93-a79f-895e8722db68",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
