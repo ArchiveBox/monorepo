@@ -1,0 +1,21 @@
+.github/actions/prepare-release-version/prepare_release_version.py
+  s_557010352b5004::t_15fb24ff530a00 128,130
+.github/actions/prepare-release-version/test_prepare_release_version.py
+  s_557010352b5004::t_7d712a5742c9de 238-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "330b4d0e45e68beb413ff0c736caece77763dc57",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
