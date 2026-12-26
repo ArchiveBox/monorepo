@@ -1,0 +1,56 @@
+.github/pages/build.py
+  s_fd8d2e6184ef9f::t_1ac30574919f15 25,124,667-670,672,987
+  s_fd8d2e6184ef9f::t_fe5141fc0fa5ee 49-57,118,123,370-375,671,673-674,874-876,883-886,901-903,910-921,992
+  s_fd8d2e6184ef9f::t_fd41d4b72c5ff4 650-654,662,666,675-677,689,725-728,731-734,738,867-873
+  s_fd8d2e6184ef9f::t_294b30edc28ac3 729-730,735,878-882
+  s_fd8d2e6184ef9f::t_386495e3e8ee8c 1012-1013
+  s_fd8d2e6184ef9f::t_304c0c86c8a03f 43-44,48,128-132,196-198,218-219,221,378,380,384-385,648-649,714,737,877,959-960,983,994
+.github/pages/manuals.py
+  s_fd8d2e6184ef9f::t_386495e3e8ee8c 3,29
+  s_5ec7e1aa914d69::t_94eb925bb1e18b 1-2,4-28,30-34
+.github/pages/manual.css
+  s_fd8d2e6184ef9f::t_525dbe6cdcade3 40-59
+.github/pages/plugins.py
+  s_fd8d2e6184ef9f::t_327a909823ad8c 1-30,32-81,87-95,101,116-118,137,139-141
+  s_fd8d2e6184ef9f::t_294b30edc28ac3 82-86,96-100,102-115,119-136,138
+  s_fd8d2e6184ef9f::t_a2733410ed5d77 31
+.github/pages/action.yml
+  s_fd8d2e6184ef9f::t_386495e3e8ee8c 34-35,101-102
+  s_fd8d2e6184ef9f::t_311af77f7221b7 91-93,95,97,123
+  s_5ec7e1aa914d69::t_94eb925bb1e18b 5,47-60,72-78,99-100,104,111-120,125
+  s_fd8d2e6184ef9f::t_cbca315e451516 89-90,94,96,98,103,122
+.github/pages/manual.py
+  s_fd8d2e6184ef9f::t_71218d3b5b5bc5 297-307,313-320,323-327,360-362,367-370,386,389-391,401-402,405-407,439-440,443-446,454-455
+  s_fd8d2e6184ef9f::t_bafde970eeeed2 142,261-265,267-282,397,400,403-404
+  s_fd8d2e6184ef9f::t_294b30edc28ac3 156-161,223,321-322,328-329,375,408-422
+  s_fd8d2e6184ef9f::t_060c711ea89591 35-37,116-122,125,134-139,145,152-155,162-176,219-222,224-226
+  s_fd8d2e6184ef9f::t_6dabafb2f105b1 266,376-385,392-396
+.github/pages/catalog.js
+  s_fd8d2e6184ef9f::t_b3a0faba718d90 1-39
+.github/pages/sources.py
+  s_fd8d2e6184ef9f::t_2781f30a68c6e3 82-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca1b2a835cb3628bcee6546ae70c53ae07297401",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_fd8d2e6184ef9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b09c-1ce2-7c93-a79f-895e8722db68",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
