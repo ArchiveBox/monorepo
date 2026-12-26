@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmdirSync } from "node:fs";
 import { createConnection, createServer, isIPv4 } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,8 +31,9 @@ function relay(connect) {
   };
 }
 
-async function run(command, args, env = process.env) {
-  const child = spawn(command, args, { env, stdio: "inherit" });
+async function run(command, args, env = process.env, input) {
+  const child = spawn(command, args, { env, stdio: [input ? "pipe" : "inherit", "inherit", "inherit"] });
+  if (input) child.stdin.end(input);
   const [status] = await once(child, "exit");
   process.exitCode = status ?? 1;
 }
@@ -44,7 +45,10 @@ if (invocation[0] === "--namespace") {
     bridge.server.listen(0, "127.0.0.1");
     await once(bridge.server, "listening");
     const proxy = `http://127.0.0.1:${bridge.server.address().port}`;
-    const env = { ...process.env };
+    // Ubuntu's sudo-rs ignores --preserve-env. Restore the job environment
+    // only after dropping privileges, retaining the namespace's private /run.
+    const env = JSON.parse(readFileSync(0, "utf8"));
+    env.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR;
     for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
       env[key] = proxy;
     }
@@ -72,7 +76,7 @@ if (invocation[0] === "--namespace") {
     bridge.server.listen(bridgePath);
     await once(bridge.server, "listening");
     await run("sudo", [
-      "--preserve-env", "--", "unshare", "--mount", "--net", "--",
+      "-n", "--", "unshare", "--mount", "--net", "--",
       "bash", "-c",
       `set -e
       ip link set lo up
@@ -89,7 +93,7 @@ if (invocation[0] === "--namespace") {
       "ci-network", String(process.getuid()), String(process.getgid()),
       process.env.PATH, process.env.HOME,
       process.execPath, fileURLToPath(import.meta.url), "--namespace", bridgePath, ...invocation,
-    ]);
+    ], process.env, JSON.stringify(process.env));
   } finally {
     bridge.close();
     rmdirSync(directory);
