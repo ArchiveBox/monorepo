@@ -22,7 +22,7 @@ from lxml.builder import E
 from sources import SITES
 from screenshots import captions, EXTENSION
 from manual import documents, prepare_guides, wiki_url
-from plugins import contributions, screenshots, render_screenshots
+from plugins import contributions, resources, screenshots, render_screenshots
 
 HOME = "https://archivebox.io"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
@@ -400,6 +400,10 @@ class Site:
                 if node.tail:
                     node.tail = node.tail.replace("↗", "")
             if content(link) and not link.xpath(".//svg|.//img") and "fa-github" not in link.classes:
+                # The plugin and package footers reserve one column for an icon.
+                # A second badge would push the label into that narrow column.
+                for badge in link.xpath('./span[@class="footer-link-icon"]'):
+                    badge.drop_tree()
                 link.classes.add("abx-github")
         # The existing footer SVG is already a separate source link. Put it
         # first and use the same foreground color as each inline label.
@@ -410,6 +414,16 @@ class Site:
                 flex:none;margin-right:.32em;background-color:currentColor;
                 mask:url(/assets/plugins/github.svg) center/contain no-repeat}
             .abx-header a.abx-github{white-space:nowrap;direction:ltr}
+            /* Longer translated nav labels move Apps toward the left edge. */
+            @media (min-width:1101px){
+                .abx-header .abx-app-links{right:50%;translate:50% 0}
+            }
+            .footer-link-item.abx-github::before{justify-self:center;margin:.12em 0 0;font-size:1.25em}
+            /* Embedded footers carry the source site's light theme into our dark footer. */
+            .abx-footer .abx-footer-local :is(p,.ab-eyebrow,.footer-link-icon){color:inherit}
+            .abx-footer-local :is(.footer-link-item,.footer-link-icon,.footer-meta,code){border-color:#67505e99}
+            .abx-footer-local code{color:#e4d8e3;background:#ffffff0d}
+            .footer-link-copy{overflow-wrap:anywhere}
         """)
         )
         if path in ("/", "/agent/", "/install/"):
@@ -651,15 +665,61 @@ class Site:
         # detail URL owns the body, so the catalog needs no dialog controller.
         for node in doc.xpath('//dialog[@id="plugin-modal"] | //script[contains(., "openModal(")]'):
             node.drop_tree()
-        routes = self.redirects["/plugins/"] = {"media": "/plugins/ytdlp/"}
+        # Keep #browser pointing to the catalog even though the search field
+        # now lives directly under the shared navigation, above the hero.
+        toolbar = doc.get_element_by_id("browser")
+        toolbar.attrib.pop("id")
+        doc.cssselect(".abx-header")[0].addnext(toolbar)
+        toolbar.set("role", "search")
+        field = toolbar.cssselect(".searchbox")[0]
+        field.tag = "div"
+        field.attrib.pop("for")
+        label = field.cssselect(".ab-label")[0]
+        label.tag = "label"
+        label.set("for", "plugin-search")
+        label.text = "Search plugins"
+        search = field.cssselect("input")[0]
+        search.attrib.update(
+            {
+                "role": "combobox",
+                "aria-controls": "plugin-results",
+                "aria-expanded": "false",
+                "aria-autocomplete": "list",
+                "placeholder": "Search plugins",
+            }
+        )
+        results = E.div(id="plugin-results", role="listbox", hidden="")
+        results.set("aria-label", label.text)
+        field.append(results)
+        header = doc.cssselect(".abx-header")[0]
+        header.cssselect('a[href$="#context"]')[0].drop_tree()
+        header.cssselect('a[href$="#browser"]')[0].text = "Plugins"
+        header.cssselect('a[href$="#resources"]')[0].set("href", "./resources/")
+        header.cssselect(".abx-cta")[0].set("href", "#plugin-search")
+        for asset in ("catalog.js", "catalog.css"):
+            shutil.copyfile(HERE / asset, self.output / "plugins" / asset)
+        doc.find("head").append(E.link(rel="stylesheet", href="./catalog.css"))
+        doc.find("body").append(E.script(src="./catalog.js", defer=""))
+        routes = self.redirects["/plugins/"] = {
+            "media": "/plugins/ytdlp/",
+            "resources": "/plugins/resources/",
+            "context": "/plugins/resources/#context",
+        }
+        # The original link lists live once on Resources, not in every footer.
+        links = doc.get_element_by_id("resources")
+        doc.cssselect(".abx-footer-local")[0].drop_tree()
         shell = deepcopy(doc)
+        doc.cssselect(".catalog")[0].set("id", "browser")
+        doc.cssselect(".catalog__head .ab-eyebrow")[0].drop_tree()
+        doc.cssselect(".catalog__head h2")[0].text = "Plugins"
         for node in shell.cssselect(
-            ".hero, .catalog-toolbar, dialog, script:not([src]), .catalog > .ab-container > :not(#plugin-gallery)"
+            ".hero, .result-count, dialog, script:not([src]), .catalog > .ab-container > :not(#plugin-gallery)"
         ):
             node.drop_tree()
+        resources(self, shell, links, source, date)
         gallery = shell.get_element_by_id("plugin-gallery")
         gallery.clear()
-        gallery.tag = "main"
+        gallery.tag = "div"
         gallery.set("id", "plugin-gallery")
         shell.find("head").append(
             E.style(
@@ -680,8 +740,7 @@ class Site:
                 .plugin-body .plugin-modal-description{font-size:1rem}
                 .plugin-body .run-tab-panel{white-space:pre-wrap;overflow-wrap:anywhere}
                 .config-table-wrap{overflow:auto}.config-table{min-width:540px}.run-tabs h3{padding:10px 14px;font-size:16px}
-                .plugin-body :target{scroll-margin-top:90px;background:#fff1d4}
-                @media(max-width:700px){.plugin-body :target{scroll-margin-top:12rem}}"""
+                .plugin-body :target{background:#fff1d4}"""
             )
         )
         self.captures = screenshots(self.plugin_root, self.plugins, self.output)
@@ -731,6 +790,7 @@ class Site:
             card.tag = "a"
             card.set("href", HOME + path)
             card.cssselect("summary")[0].drop_tag()
+        doc.get_element_by_id("plugin-gallery").tag = "div"
         doc.find("head").append(
             E.style("""
             a.plugin-card{display:block;color:inherit;text-decoration:none}
@@ -739,8 +799,6 @@ class Site:
                 border-color:var(--ab-accent);background:color-mix(in srgb,var(--ab-accent-wash) 45%,var(--ab-bg-elev))}
         """)
         )
-        doc.find("body").append(E.script(src="./catalog.js"))
-        shutil.copyfile(HERE / "catalog.js", self.output / "plugins/catalog.js")
 
     def agents(self, doc, source, date):
         doc.get_element_by_id("agent").cssselect("h2")[0].set("id", "quickstart")
@@ -869,6 +927,8 @@ class Site:
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
             ids[path] = set(doc.xpath("//@id | //a/@name"))
+            if path.startswith("/plugins/") and not {"plugin-search", "plugin-results"} <= ids[path]:
+                raise ValueError("Missing plugin search on " + path)
             if path == "/plugins/":
                 cards = doc.cssselect(".plugin-card")
                 if not cards or doc.cssselect("dialog.plugin-modal, .plugin-body"):

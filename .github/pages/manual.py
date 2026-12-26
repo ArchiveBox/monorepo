@@ -310,6 +310,11 @@ def documents(site, args):
         doc = deepcopy(shell)
         panel = doc.cssselect("main")[0]
         panel.append(article)
+        # Long commands or URLs in adjacent columns can squeeze prose to
+        # one word per line. Keep short labels and icon columns compact.
+        for cell in article.iter("td"):
+            if len(cell.text_content().split()) >= 5:
+                cell.classes.add("prose")
         aside = deepcopy(sidebar if nav is None else nav)
         # A sidebar heading like Usage must not shadow a real article anchor.
         for heading in aside.xpath(".//*[@id]"):

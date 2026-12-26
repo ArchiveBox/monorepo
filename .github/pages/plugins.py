@@ -4,12 +4,64 @@ import ast
 import json
 import re
 import shutil
+from copy import deepcopy
 from urllib.parse import quote, unquote, urlsplit
 
 from lxml.builder import E
 from lxml import etree
 from PIL import Image
 from manual import render
+
+
+def resources(site, shell, links, source, date):
+    # Render the Markdown checked out alongside the plugins so examples and
+    # relative links refer to the same Git revision as the live catalog.
+    directory = site.plugin_root.parents[1] / "docs/resources"
+    prefix = "/plugins/resources/"
+    pages = {
+        slug: render((directory / (slug + ".md")).read_text())
+        for slug in ("specification", "lifecycle-and-hooks", "runtime-configuration", "templates", "django-models")
+    }
+    menu = E.ul()
+    for slug, article in pages.items():
+        menu.append(E.li(E.a(article.findtext("h1"), href="./resources/" + slug + "/")))
+        for a in article.cssselect("a[href]"):
+            path, _, fragment = a.get("href").partition("#")
+            if path.endswith(".md") and not urlsplit(path).scheme:
+                target = path.removeprefix("./").removesuffix(".md")
+                a.set("href", "./resources/" + target + "/" + ("#" + fragment if fragment else ""))
+
+    doc = deepcopy(shell)
+    main = doc.find("body/main")
+    main.clear()
+    main.set("class", "catalog")
+    links[0].insert(0, E.nav({"class": "resource-links"}, E.h1("Plugin resources"), deepcopy(menu)))
+    main.append(links)
+    site.write(
+        doc,
+        prefix,
+        source,
+        date,
+        title="Plugin resources · ArchiveBox",
+        description=links.cssselect("#context p")[0].text_content().strip(),
+    )
+
+    for slug, article in pages.items():
+        doc = deepcopy(shell)
+        doc.find("head").append(E.link(rel="stylesheet", href="https://archivebox.io/manual.css"))
+        main = doc.find("body/main")
+        main.clear()
+        main.set("class", "manual")
+        main.append(article)
+        repo = "https://github.com/ArchiveBox/abx-plugins/blob/main/docs/resources/"
+        main.append(
+            E.aside(
+                E.strong(E.a("Plugin resources", href="./resources/")),
+                deepcopy(menu),
+                E.a(slug + ".md", href=repo + slug + ".md"),
+            )
+        )
+        site.write(doc, prefix + slug + "/", source, date, title=article.findtext("h1") + " · ArchiveBox Plugins", article=True)
 
 
 def exports(module):

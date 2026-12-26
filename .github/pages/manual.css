@@ -20,6 +20,7 @@ main.manual { display:grid; grid-template-columns:minmax(0,1fr) 17rem; gap:3rem;
 .manual li > :is(p,ul,ol) {margin-block:.25em}
 .manual :is(h2,h3,h4) {clear:both}
 .manual :is(td,th) {overflow-wrap:normal}
+.manual td.prose {min-width:min(12rem,50vw)}
 @media(max-width:700px){.manual img:is([align=right],[align=left]) {float:none;display:block;margin:1em auto}}
 .manual pre,.manual table {display:block;max-width:100%;overflow:auto}
 .manual pre {background:#f4ecef;padding:1em;border-radius:8px;line-height:1.5}
