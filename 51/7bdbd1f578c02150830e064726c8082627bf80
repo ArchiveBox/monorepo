@@ -1,0 +1,50 @@
+.github/pages/deepwiki.py
+  s_dd342cc13f6238::t_ec54cbc98c2075 27-67
+  s_fd8d2e6184ef9f::t_0c033ce8075dab 10-25
+  s_4888f48186a43a::t_1f3011bf7698a4 1-9,26,68-75
+.github/pages/action.yml
+  s_fd8d2e6184ef9f::t_3673849023e185 43-51
+.github/pages/manual.py
+  s_fd8d2e6184ef9f::t_6c8001e385ca2f 17,176,179,181-183,285-306,309
+  s_fd8d2e6184ef9f::t_0e80d04c2aabd4 108-109,174-175,180,307-308
+  s_fd8d2e6184ef9f::t_c909ccf9f05d47 177-178
+  s_4888f48186a43a::t_ca4679762dd143 327-328
+.github/pages/build.py
+  s_fd8d2e6184ef9f::t_d544d634cb41b1 238-245
+  s_fd8d2e6184ef9f::t_98a4c7c5804768 299-302,316-325,328-332,520
+  s_dd342cc13f6238::t_1b52c3db1630cf 326-327,333-334,505-519,522-523,554,564
+  s_4888f48186a43a::t_8efcffbf1c3b7b 521
+  s_fd8d2e6184ef9f::t_15eb5dcc824f61 23,38-56,64,77-79,115-116,279,287,524-553,555-563,565,709-710
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "517bdbd1f578c02150830e064726c8082627bf80",
+  "prompts": {},
+  "sessions": {
+    "s_4888f48186a43a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b099-043b-7353-8580-0610cd0cba87",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_dd342cc13f6238": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b0a9-c60a-7540-97bb-32a14fc67d2f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_fd8d2e6184ef9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b09c-1ce2-7c93-a79f-895e8722db68",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
