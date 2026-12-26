@@ -210,7 +210,11 @@ def test_archivebox_main_requires_a_package_or_image_change(tmp_path):
         check_unchanged(before)
         before = after
 
-    project.write_text(project.read_text() + '\n[project.urls]\nHomepage = "https://archivebox.io/"\n[tool.ruff]\nline-length = 140\n')
+    project.write_text(
+        project.read_text()
+        + '\n[project.urls]\nHomepage = "https://archivebox.io/"\n[tool.ruff]\nline-length = 140\n'
+        + '\n[tool.prek]\ndefault_language_version = { python = "python3.13" }\n'
+    )
     settings = commit("Update homepage and lint settings")
     check_unchanged(before)
     project.write_text(project.read_text() + "\n[dependency-groups]\ntest = []\n")

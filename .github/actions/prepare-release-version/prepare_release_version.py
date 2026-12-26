@@ -91,7 +91,7 @@ def archivebox_build_settings(revision: str) -> dict:
     for key in ("urls", "readme", "authors", "description", "classifiers", "keywords"):
         config["project"].pop(key, None)
     config.pop("dependency-groups", None)
-    for key in ("bumpver", "codespell", "coverage", "pyright", "pytest", "ruff", "ty"):
+    for key in ("bumpver", "codespell", "coverage", "prek", "pyright", "pytest", "ruff", "ty"):
         config.get("tool", {}).pop(key, None)
     return {key: value for key, value in config.items() if value}
 
