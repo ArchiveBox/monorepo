@@ -37,3 +37,23 @@ main.manual { display:grid; grid-template-columns:minmax(0,1fr) 17rem; gap:3rem;
 .manual article > ul {padding-inline-start:1.25em}
 .manual aside a {text-decoration:none}
 .manual aside a:hover {text-decoration:underline}
+/* Keep navigation within reach even on the longest reference pages. */
+html:has(main.manual) {scroll-behavior:auto}
+.manual aside > details {margin:0}
+.manual aside a[aria-current] {font-weight:700;text-decoration:underline}
+.manual .alert {border-inline-start:3px solid #93234c;padding-inline:1rem}
+.manual .alert > p:first-child > strong:first-child {display:block;color:#93234c}
+.manual .plugin-keys {columns:21rem;list-style:none;padding:0}
+.manual .plugin-keys li {break-inside:avoid}
+.manual .plugin-keys a {display:block;padding:.2em 0}
+@media(min-width:851px) {
+    .manual aside {position:sticky;align-self:start;top:6rem;max-height:calc(100dvh - 7rem);overflow:auto}
+    .manual aside > details > summary {display:none}
+}
+@media(max-width:850px) {
+    main.manual {gap:1.25rem}
+    .manual aside {grid-row:1}
+    .manual aside > details > summary {color:#93234c;font-weight:700;font-size:1rem}
+    .manual :target {scroll-margin-top:12rem}
+    .manual aside li {margin:.65rem 0}
+}

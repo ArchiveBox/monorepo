@@ -22,6 +22,7 @@ from lxml.builder import E
 from sources import SITES
 from screenshots import captions, EXTENSION
 from manual import documents, prepare_guides, wiki_url
+from plugins import contributions
 
 HOME = "https://archivebox.io"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
@@ -39,11 +40,21 @@ README_LINKS = {
     "output-formats": "/reference/output-types/",
     "archive-layout": "/reference/data-layout/",
     "screenshots": "/screenshots/",
-    "dependencies": "/docs/dev/README.html#dependencies",
-    "archivebox-development": "/docs/dev/README.html#archivebox-development",
+    "dependencies": "/reference/dependencies/",
+    "archivebox-development": "/guide/development/",
     "background--motivation": "/background/",
     "comparison-to-other-projects": "/compare/",
     "quickstart": "/install/",
+    "cli-usage": "/reference/cli/",
+    "sqlpythonfilesystem-usage": "/reference/usage/#sqlpythonfilesystem-usage",
+    "other-options": "/guide/install/#other-options",
+    "next-steps": "/guide/quickstart/#3-add-your-urls-to-the-archive",
+    "saving-multiple-snapshots-of-a-single-url": "/reference/web-ui/#saving-multiple-snapshots-of-a-single-url",
+    "easy-setup": "/install/",
+    "package-manager-setup": "/guide/install/#option-c-bare-metal-setup",
+    "static-archive-exporting": "/guide/publishing-your-archive/",
+    "storage-requirements": "/reference/data-layout/#large-archives",
+    "contributing-a-new-extractor": "/guide/development/#contributing-a-new-extractor",
 }
 INSTALL = {"compose": "docker", "uv": "pip", "brew": "brew", "apt": "apt", "hosting": "hosted"}
 SECTIONS = ("features", "use-cases", "install", "configuration", "inputs-and-outputs", "layout-security", "background")
@@ -104,15 +115,21 @@ def language_path(language, path):
 
 
 class Site:
-    def __init__(self, core, inputs, output, date):
+    def __init__(self, core, inputs, output, date, plugin_root):
         self.output = output
         self.date = date
         self.pages = {}
         self.keys = {}
+        self.plugin_root = plugin_root
+        self.plugin_revision = json.loads((inputs / "abx-plugins/build.json").read_text())["revision"]
         self.template = parse(core / "index.html")
         self.apps = self.template.cssselect(".abx-apps")[0]
         self.languages = {}
-        self.plugins = {c.get("id") for c in parse(inputs / "abx-plugins/index.html").cssselect(".plugin-card[id]")}
+        self.plugins = {}
+        for file in sorted(plugin_root.glob("*/config.json")):
+            config = json.loads(file.read_text())
+            if not config.get("hidden"):
+                self.plugins[file.parent.name] = config
         self.platforms = {c.get("id") for c in parse(inputs / "archivebox-chat-bot/index.html").cssselect(".install-panel[id]")}
         for directory, prefix in [(core, "/"), *((inputs / repo, prefix) for repo, prefix in SITES.values())]:
             # Discover translations from real sibling HTML, never advertise an English fallback as a translation.
@@ -176,8 +193,9 @@ class Site:
         fragment = unquote(url.fragment)
         if url.hostname == "github.com":
             repo = url.path.lower().rstrip("/")
-            if repo == "/archivebox/archivebox" and fragment.lower() in README_LINKS:
-                return README_LINKS[fragment.lower()]
+            key = fragment.lower().replace("️", "").strip("-")
+            if repo == "/archivebox/archivebox" and key in README_LINKS:
+                return README_LINKS[key]
             if repo == "/archivebox/archivebox/issues/496" and fragment == "issuecomment-2080174235":
                 return "/reference/rest-api/"
             if repo == "/archivebox/archivebox-chat-bot" and not fragment and "manual" in ids:
@@ -197,8 +215,10 @@ class Site:
         if url.hostname == "docs.archivebox.io":
             if url.path in ("", "/"):
                 return "/docs/"
+            if url.path == "/page/apidocs/":
+                return "/docs/dev/apidocs/"
             if url.path.startswith(("/dev/", "/" + self.version + "/")):
-                return "/docs" + url.path + ("#" + url.fragment if url.fragment else "")
+                return "/docs" + re.sub(r"/index\.html$", "/", url.path) + ("#" + url.fragment if url.fragment else "")
         if url.hostname not in HOSTS:
             return raw
         prefix = HOSTS[url.hostname]
@@ -347,14 +367,22 @@ class Site:
                     el.set(key, "/site-base/" + raw.split("/site-base/")[-1])
                 else:
                     target = self.link(raw, source, language, ids)
+                    # The wiki points many different option names at a single
+                    # catalog fragment. Link to the row when the plugin owns it.
+                    if el.tag == "a" and key == "href" and target.startswith("/plugins/"):
+                        option = content(el)
+                        if target.removeprefix("/plugins/").rstrip("/") in self.keys.get(option, ()):
+                            target += "#" + option
                     if key == "href" and el.tag == "a" and "#" in target:
                         page, _, fragment = target.partition("#")
-                        if route := self.redirects.get(page or dest, {}).get(unquote(fragment)):
+                        if route := self.redirects.get(page or dest, {}).get(unquote(fragment).lower()):
                             target = route
-                            if content(el) in ("Supported Sources", "Disk Layout", "REST API"):
+                            if el.xpath("ancestor::aside") or content(el) in ("Supported Sources", "Disk Layout", "REST API"):
                                 target = route.partition("#")[0]
                     if el.tag == "a" and not len(el) and el.text == raw and target.startswith("/"):
                         el.text = HOME + target
+                    if key == "href" and target == dest and el.xpath("ancestor::aside"):
+                        el.set("aria-current", "page")
                     el.set(key, target)
             if el.get("srcset") and "data:" not in el.get("srcset"):
                 el.set(
@@ -617,6 +645,13 @@ class Site:
 
     def plugin_pages(self, doc, source, date):
         cards = doc.cssselect(".plugin-card[id]")
+        if {card.get("id") for card in cards} != self.plugins.keys():
+            raise ValueError("Plugin catalog and public Git manifests differ")
+        # The standalone repository uses a dialog. On archivebox.io only the
+        # detail URL owns the body, so the catalog needs no dialog controller.
+        for node in doc.xpath('//dialog[@id="plugin-modal"] | //script[contains(., "openModal(")]'):
+            node.drop_tree()
+        routes = self.redirects["/plugins/"] = {"media": "/plugins/ytdlp/"}
         shell = deepcopy(doc)
         for node in shell.cssselect(
             ".hero, .catalog-toolbar, dialog, script:not([src]), .catalog > .ab-container > :not(#plugin-gallery)"
@@ -624,11 +659,22 @@ class Site:
             node.drop_tree()
         gallery = shell.get_element_by_id("plugin-gallery")
         gallery.clear()
-        gallery.tag = "article"
+        gallery.tag = "main"
         gallery.set("id", "plugin-gallery")
         shell.find("head").append(
             E.style(
-                ".run-tab-panel{display:block}.plugin-body{overflow-wrap:anywhere}.config-table-wrap{overflow:auto}.config-table{min-width:540px}.run-tabs h3{padding:10px 14px;font-size:16px}.plugin-body :target{scroll-margin-top:90px;background:#fff1d4}"
+                """#plugin-gallery{min-width:0}.run-tab-panel{display:block}.plugin-body{overflow-wrap:anywhere}
+                .plugin-files{display:flex;flex-wrap:wrap;gap:1em}
+                .plugin-info-card ul{margin:0;padding:0;list-style:none;font-size:14px}
+                .plugin-info-card li+li{margin-top:.55em}
+                .plugin-info-card li code{display:block}
+                .plugin-info-card li a.abx-github{display:flex;align-items:baseline}
+                .plugin-body > p{max-width:80ch;line-height:1.55}
+                .plugin-body .plugin-modal-description{font-size:1rem}
+                .plugin-body .run-tab-panel{white-space:pre-wrap;overflow-wrap:anywhere}
+                .config-table-wrap{overflow:auto}.config-table{min-width:540px}.run-tabs h3{padding:10px 14px;font-size:16px}
+                .plugin-body :target{scroll-margin-top:90px;background:#fff1d4}
+                @media(max-width:700px){.plugin-body :target{scroll-margin-top:12rem}}"""
             )
         )
         for card in cards:
@@ -640,7 +686,7 @@ class Site:
             title = content(card.cssselect("h2")[0])
             detail = deepcopy(shell)
             article = detail.get_element_by_id("plugin-gallery")
-            body = deepcopy(card.cssselect(".plugin-body")[0])
+            body = card.cssselect(".plugin-body")[0]
             intro = body.cssselect(".plugin-modal-description")[0]
             intro.attrib.pop("hidden", None)
             body.cssselect(".plugin-source")[0].attrib.pop("hidden", None)
@@ -665,6 +711,7 @@ class Site:
                     code.getparent().getparent().set("id", key)
                     self.keys.setdefault(key, []).append(card.get("id"))
             images = body.cssselect(".plugin-screenshots img[src]")
+            contributions(card, body, self.plugin_root, self.plugin_revision, self.plugins[card.get("id")])
             self.write(
                 detail,
                 path,
@@ -675,12 +722,20 @@ class Site:
                 image=images[0].get("src") if images else None,
                 article=True,
             )
-            # Keep modal browsing and search intact while exposing a real link.
-            slug = card.cssselect(".plugin-slug code")[0]
-            slug.getparent().replace(slug, E.a(E.code(card.get("id")), href=HOME + path))
-        doc.find("body").append(
-            E.script("document.querySelectorAll('.plugin-slug a').forEach(a=>a.addEventListener('click',e=>e.stopPropagation()))")
+            routes[card.get("id")] = path
+            card.tag = "a"
+            card.set("href", HOME + path)
+            card.cssselect("summary")[0].drop_tag()
+        doc.find("head").append(
+            E.style("""
+            a.plugin-card{display:block;color:inherit;text-decoration:none}
+            a.plugin-card[hidden]{display:none}
+            a.plugin-card:is(:hover,:focus-visible) .plugin-card__frame{
+                border-color:var(--ab-accent);background:color-mix(in srgb,var(--ab-accent-wash) 45%,var(--ab-bg-elev))}
+        """)
         )
+        doc.find("body").append(E.script(src="./catalog.js"))
+        shutil.copyfile(HERE / "catalog.js", self.output / "plugins/catalog.js")
 
     def agents(self, doc, source, date):
         doc.get_element_by_id("agent").cssselect("h2")[0].set("id", "quickstart")
@@ -809,6 +864,26 @@ class Site:
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
             ids[path] = set(doc.xpath("//@id | //a/@name"))
+            if path == "/plugins/":
+                cards = doc.cssselect(".plugin-card")
+                if not cards or doc.cssselect("dialog.plugin-modal, .plugin-body"):
+                    raise ValueError("Expected the plugin catalog to contain links only")
+                for card in cards:
+                    if card.tag != "a" or card.get("href") != "/plugins/" + card.get("id") + "/":
+                        raise ValueError("Missing plugin page link for " + card.get("id"))
+            elif path.startswith("/plugins/") and path.split("/")[2] in self.plugins:
+                name = path.split("/")[2]
+                folder = self.plugin_root / name
+                manifest = self.plugins[name]
+                expected = {
+                    "description",
+                    "configuration",
+                    *(key for key in ("app_module", "presentation_module", "commands", "importers") if manifest.get(key)),
+                }
+                if any((folder / "templates").rglob("*.html")):
+                    expected.add("templates")
+                if not expected <= ids[path] or doc.cssselect(".plugin-body .empty-state"):
+                    raise ValueError(f"Incomplete plugin page {path}: {expected - ids[path]}")
             for ref in doc.xpath('//@href | //@src | //@poster | //@data-screenshot-src | //meta[@property="og:image"]/@content'):
                 if ref.startswith(("data:", "javascript:")):
                     continue
@@ -823,12 +898,27 @@ class Site:
         # the wrong section. Check the rendered wiki navigation independently
         # of the fragment redirects that keep old bookmarks working.
         quickstart = parse(self.output / "guide/quickstart/index.html")
+        for link in quickstart.cssselect("aside a[href]"):
+            if content(link) != "Changelog" and link.get("href") not in self.pages:
+                raise ValueError("Expected a direct sidebar page for " + content(link))
         for label, destination in {
             "Supported Sources": "/reference/input-sources/",
             "Supported Outputs": "/reference/output-types/",
             "UI Screenshots": "/screenshots/",
             "Disk Layout": "/reference/data-layout/",
             "REST API": "/reference/rest-api/",
+            "Webhooks": "/reference/webhooks/",
+            "Command Line": "/reference/cli/",
+            "Browser Extension": "/apps/Extension/",
+            "Web UI": "/reference/web-ui/",
+            "Python API": "/reference/python-api/",
+            "REPL": "/reference/python-shell/",
+            "SQL API": "/reference/sql-shell/",
+            "Cookies & Sessions Setup": "/guide/cookies-and-sessions/",
+            "Dependencies": "/reference/dependencies/",
+            "Developer Documentation": "/guide/development/",
+            "Web Archiving Community": "/community/",
+            "Archiving URLs via Chat Bot": "/agent/chat-bots/",
         }.items():
             if quickstart.xpath("//aside//a[normalize-space(.)=$label]/@href", label=label) != [destination]:
                 raise ValueError(f"Expected {label} to link to {destination}")
@@ -866,6 +956,8 @@ class Site:
                 f'</head><body><a href="{target + default_hash}">{title}</a></body></html>'
             )
 
+        redirect("/guide/web-archiving-community/", "/community/", "Web Archiving Community")
+        redirect("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots")
         redirect("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots")
         if "/compare/WebRecorder-vs-ArchiveBox/" not in self.pages:
             redirect("/compare/WebRecorder-vs-ArchiveBox/", "/compare/Browsertrix-vs-ArchiveBox/", "Browsertrix vs ArchiveBox")
@@ -888,17 +980,18 @@ class Site:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("core", "inputs", "archivebox", "wiki", "abxbus", "community", "output"):
+    for arg in ("core", "inputs", "archivebox", "wiki", "abxbus", "output"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("--sphinx", type=Path)
     parser.add_argument("--readmes", type=Path, required=True)
+    parser.add_argument("--plugins", type=Path, required=True)
     parser.add_argument("--stable", type=Path)
     parser.add_argument("--version", default="v0.9.77")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    site = Site(args.core, args.inputs, args.output, revision_date(args.archivebox))
+    site = Site(args.core, args.inputs, args.output, revision_date(args.archivebox), args.plugins)
     site.articles, site.moved, site.redirects = prepare_guides(args.wiki)
-    site.redirects["/"] = {key: README_LINKS[key] for key in ("input-formats", "output-formats", "archive-layout", "screenshots")}
+    site.redirects["/"] = README_LINKS.copy()
     site.version = args.version
     site.mount(args.core, "archivebox.io", "/")
     for domain, (repo, prefix) in SITES.items():
@@ -916,6 +1009,8 @@ if __name__ == "__main__":
             if version == "dev"
             else subprocess.check_output(["git", "log", "-1", "--format=%cI", version], cwd=args.archivebox, text=True).strip()
         )
+        if version == "dev" and (source / "build.json").is_file():
+            publish_date = json.loads((source / "build.json").read_text())["generatedAt"]
         for page in source.rglob("*.html"):
             relative = page.relative_to(source).as_posix()
             doc = parse(page)

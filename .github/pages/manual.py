@@ -32,6 +32,9 @@ WIKI = {
     "security-overview": "/reference/security/",
     "usage": "/reference/usage/",
     "archivebox-architecture-diagrams": "/reference/architecture/",
+    "web-archiving-community": "/community/",
+    "integrating-with-slack": "/agent/chat-bots/",
+    "personas": "/reference/cli/#import-browser-cookies-into-a-persona",
 }
 HOME = "https://archivebox.io"
 
@@ -110,10 +113,16 @@ def prepare_guides(wiki):
         ("osint-preservation", "verify-the-evidence", "/guide/legal-evidence/", "Legal evidence"),
         ("usage", "import-list-of-links-from-browser-history", "/guide/bookmark-archiving/", "Bookmark archiving"),
         ("usage", "import-a-single-url", "/guide/clone-a-site/", "Clone a site"),
-        ("usage", "disk-layout", "/reference/data-layout/", "Disk layout"),
+        ("usage", "disk-layout", "/reference/data-layout/", None),
+        ("usage", "cli-usage", "/reference/cli/", None),
+        ("usage", "ui-usage", "/reference/web-ui/", None),
+        ("usage", "python-shell-usage", "/reference/python-shell/", None),
+        ("usage", "sql-shell-usage", "/reference/sql-shell/", None),
+        ("usage", "python-api-usage", "/reference/python-api/", None),
+        ("chromium-install", "setting-up-a-chromium-user-profile", "/guide/cookies-and-sessions/", None),
         ("setting-up-authentication", "set-up-admin-web-ui-permissions", "/guide/team-research/", "Team research"),
         ("setting-up-authentication", "registration-permissions-and-linking", "/guide/team-research/", "Team research"),
-        ("setting-up-authentication", "rest-api", "/reference/rest-api/", "REST API"),
+        ("setting-up-authentication", "rest-api", "/reference/rest-api/", None),
     ]:
         file, article = articles[source]
         nodes = take_section(article, key)
@@ -122,20 +131,49 @@ def prepare_guides(wiki):
         parent = redirects.setdefault(WIKI[source], {})
         for node in nodes:
             for anchor in node.xpath("descendant-or-self::*/@id"):
-                parent[anchor] = dest + "#" + anchor
+                # The CLI section contains links to the two import guides we
+                # already extracted. Both paths must reach those guides directly.
+                if anchor in parent:
+                    redirects.setdefault(dest, {})[anchor] = parent[anchor]
+                else:
+                    parent[anchor] = dest + "#" + anchor
         # Sidebar links should go to the top of the relevant page. Existing
         # bookmarks still land on the precise section within it.
-        heading.addprevious(E(heading.tag, E.a(label, href=dest if dest not in moved else parent[key]), id=key))
+        heading.addprevious(E(max(heading.tag, "h2"), E.a(label, href=dest if dest not in moved else parent[key]), id=key))
         if source == "quickstart":
             heading.text = label.removeprefix("2. ")
-        if key in ("disk-layout", "rest-api"):
+        if title is None:
             # The section heading becomes the page title, retaining its ID.
             heading.tag = "h1"
-            title = None
         elif heading.tag in ("h3", "h4"):
             heading.tag = "h2"
         target = moved.setdefault(dest, (file, title, html.Element("article")))[2]
         target.extend(nodes)
+    # Usage already has a linked table of contents. Reuse it instead of
+    # repeating every heading, and use the extension's own setup instructions.
+    usage = articles["usage"][1]
+    routes = redirects[WIKI["usage"]]
+    routes.update(
+        {
+            "browser-extension-usage": "/apps/Extension/#setup",
+            "more-info": "/apps/Extension/#alternative-extensions-for-archiving",
+        }
+    )
+    for node in take_section(usage, "browser-extension-usage"):
+        node.drop_tree()
+    toc = usage.find("ul")
+    for link in toc.cssselect("a[href^='#']"):
+        key = link.get("href")[1:].lower()
+        link.set("id", key)
+        link.set("href", routes[key].split("#")[0])
+        if key == "browser-extension-usage":
+            link.tail = None
+    for heading in usage.findall("h2"):
+        key = heading.get("id")
+        if key in routes:
+            if not toc.xpath(".//*[@id=$key]", key=key):
+                toc.append(E.li(heading[0], id=key))
+            heading.drop_tree()
     moved["/guide/clone-a-site/"][2].append(E.p(E.a("Docker Compose", href="/guide/docker/#usage")))
     moved["/guide/bookmark-archiving/"][2].insert(0, E.p(E.a("Supported Sources", href="/reference/input-sources/")))
     return articles, moved, redirects
@@ -178,6 +216,14 @@ def render(text):
     attrs.setdefault("pre", set()).add("lang")
     body = nh3.clean(body, attributes=attrs, link_rel=None)
     article = html.fragment_fromstring(body, create_parent="article")
+    for paragraph in article.cssselect("blockquote > p:first-child"):
+        alert = re.match(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*", paragraph.text or "")
+        if alert:
+            label = E.strong(alert[1].title())
+            label.tail = paragraph.text[alert.end() :]
+            paragraph.text = None
+            paragraph.insert(0, label)
+            paragraph.getparent().classes.add("alert")
     ids = set(article.xpath(".//@id"))
     for heading in article.xpath(".//h1|.//h2|.//h3|.//h4|.//h5|.//h6"):
         slug = re.sub(r"[^\w -]", "", heading.text_content().lower()).strip().replace(" ", "-")
@@ -197,8 +243,6 @@ def render(text):
     for link in article.cssselect("a[href]"):
         raw = link.get("href")
         name, _, fragment = raw.partition("#")
-        if name == "Personas.md":
-            link.set("href", "https://github.com/ArchiveBox/ArchiveBox/wiki/Personas")
         if name and (path := wiki_url(name, fragment)):
             link.set("href", HOME + path)
     for img in article.cssselect("img[src]"):
@@ -214,6 +258,28 @@ def documents(site, args):
     wiki = args.wiki
     wiki_date = date(wiki)
     readme = render((args.archivebox / "README.md").read_text())
+    # Keep the examples linked by the wiki with the feature they describe.
+    # Taking only the relevant details avoids copying the whole README.
+    usage = site.articles["usage"][1]
+    cli = site.moved["/reference/cli/"][2]
+    web_ui = site.moved["/reference/web-ui/"][2]
+    for details in readme.xpath("./details[summary]"):
+        label = details.find("summary").text_content()
+        if "SQL/Python/Filesystem Usage" in label:
+            details.set("id", "sqlpythonfilesystem-usage")
+            usage.find("ul").addnext(details)
+        elif "TrueNAS / UNRAID" in label:
+            details.set("id", "other-options")
+            for link in details.cssselect("a[href='#cli-usage']"):
+                link.set("href", "/reference/cli/")
+                link.text = "CLI Usage"
+            site.articles["install"][1].get_element_by_id("option-b-uv-install-shortcut").addprevious(details)
+        elif "CLI Usage Examples:" in label:
+            cli.append(details)
+    cli.xpath('./details[contains(summary, "CLI Usage Examples:")]')[0].set("id", "cli-usage-examples")
+    for link in cli.xpath('.//a[.="README: Usage"]'):
+        link.set("href", "#cli-usage-examples")
+    web_ui.extend(take_section(readme, "saving-multiple-snapshots-of-a-single-url"))
     shell = deepcopy(site.template)
     main = shell.cssselect("main")[0]
     main.clear()
@@ -228,12 +294,39 @@ def documents(site, args):
     sidebar.tag = "aside"
     for h in sidebar.cssselect("h1"):
         h.tag = "h2"
+    # These wiki links lead to a PR, a module index and a repository home.
+    # The website has the actual instructions available locally.
+    for link in sidebar.cssselect("a[href]"):
+        destination = {
+            "Webhooks": "/reference/webhooks/",
+            "Python API": "/reference/python-api/",
+            "Archiving URLs via Chat Bot": WIKI["integrating-with-slack"],
+        }.get(link.text_content())
+        if destination:
+            link.set("href", destination)
+    sidebar.cssselect("a img")[0].set("alt", "ArchiveBox Documentation")
 
     def write(path, article, modified, source, title=None, description=None, nav=None):
         doc = deepcopy(shell)
         panel = doc.cssselect("main")[0]
         panel.append(article)
-        panel.append(deepcopy(sidebar if nav is None else nav))
+        aside = deepcopy(sidebar if nav is None else nav)
+        # A sidebar heading like Usage must not shadow a real article anchor.
+        for heading in aside.xpath(".//*[@id]"):
+            del heading.attrib["id"]
+        menu = E.details(E.summary("Documentation"), open="")
+        menu.extend(list(aside))
+        aside.append(menu)
+        panel.append(aside)
+        panel.append(
+            E.script("""
+            const menu = document.querySelector("main.manual aside > details");
+            const mobile = matchMedia("(max-width:850px)");
+            function showMenu() { menu.open = !mobile.matches; }
+            mobile.addEventListener("change", showMenu);
+            showMenu();
+        """)
+        )
         if title:
             for old in article.cssselect("h1"):
                 old.tag = "h2"
@@ -264,21 +357,69 @@ def documents(site, args):
         if not title and article.find(".//h1") is None:
             title = file.stem.replace("-", " ")
         if path == "/docs/":
+            # "Expand Pages" is a GitHub wiki control.
+            for note in article.xpath('./p[contains(., "Use the sidebar on the right") or contains(., "Expand the ")]'):
+                note.drop_tree()
             versions = E.p(
                 E.a("Documentation", href="/docs/" + args.version + "/"), " · ", E.a("Developer Documentation", href="/docs/dev/")
             )
             article.insert(1, versions)
+        if path == "/community/":
+            article.get_element_by_id("from-webrecorder").addprevious(
+                E.span(id="from-the-webrecorderio-team-and-the-rhizomeorgconifer-team")
+            )
         if path == "/reference/configuration/":
             # Preserve legacy lowercase wiki IDs, and expose exact schema keys
             # next to their plugin links even when the wiki describes only Core.
             existing = set(article.xpath(".//@id"))
-            links = E.ul()
+            legacy = {a.get("id"): a for a in article.xpath(".//a[@id and not(node())]")}
+
+            # Legacy wiki settings headings use the display name (e.g. yt-dlp).
+            # Resolve against the actual catalog instead of maintaining a slug list.
+            def normalize(label):
+                return re.sub("[^a-z0-9]", "", label.lower())
+
+            names = {normalize(label): name for name, config in site.plugins.items() for label in (name, config["title"])}
+            for anchor in legacy:
+                if anchor.endswith("-settings") and (name := names.get(normalize(anchor.removesuffix("-settings")))):
+                    site.redirects.setdefault(path, {})[anchor] = f"/plugins/{name}/#configuration"
+            links = E.ul({"class": "plugin-keys"})
             for key, plugins in sorted(site.keys.items()):
                 if key not in existing:
-                    links.append(E.li(E.a(E.code(key), href="/plugins/" + plugins[0] + "/#" + key, id=key)))
-            article.append(links)
+                    link = E.a(E.code(key), href="/plugins/" + plugins[0] + "/#" + key, id=key)
+                    # Empty lowercase wiki anchors used to land above a long
+                    # list. Put each legacy bookmark beside the matching key.
+                    item = E.li(link)
+                    if key.lower() in legacy:
+                        legacy[key.lower()].drop_tree()
+                        item.set("id", key.lower())
+                    links.append(item)
+            article.append(E.details(E.summary(article.get_element_by_id("plugin-configuration").text_content()), links))
         write(path, article, wiki_date, "https://github.com/ArchiveBox/ArchiveBox/wiki/" + file.stem, title)
 
+    # Keep the action in the Rules list but move its HTTP example to Webhooks.
+    rules = site.articles["rules-engine"][1]
+    request = rules.xpath('.//li[strong="Send HTTP request"]')[0]
+    request.addprevious(E.li(E.a(request.find("strong").text_content(), href="/reference/webhooks/")))
+    request.tag = "p"
+    request.set("id", "send-http-request")
+    sheets = site.articles["archiving-urls-from-google-sheets"][1]
+    example = sheets.xpath('.//h3[contains(@id, "webhooks")]')[0]
+    write(
+        "/reference/webhooks/",
+        E.article(
+            request,
+            E.ul(
+                E.li(E.a("Rules Engine", href=WIKI["rules-engine"] + "#what-does-each-action-receive")),
+                E.li(E.a("UI Screenshots", href="/screenshots/#rule-actions")),
+                E.li(E.a(example.text_content(), href=WIKI["archiving-urls-from-google-sheets"] + "#" + example.get("id"))),
+                E.li(E.a("Python API", href="/docs/dev/apidocs/archivebox/archivebox.api.webhooks.html")),
+            ),
+        ),
+        wiki_date,
+        "https://github.com/ArchiveBox/ArchiveBox/blob/dev/archivebox/api/webhooks.py",
+        "Webhooks",
+    )
     for key, (file, article) in site.articles.items():
         wiki_page(WIKI[key], file, article)
     for file in sorted((wiki / "compare").glob("*-vs-ArchiveBox.md")):
@@ -295,9 +436,14 @@ def documents(site, args):
         ),
         ("/reference/output-types/", "output-formats-what-archivebox-saves-for-each-url", "output-formats", "Output types"),
         ("/compare/", "comparison-to-other-projects", "comparison-to-other-projects", "Comparison to Other Projects"),
+        ("/reference/dependencies/", "dependencies", "dependencies", "Dependencies"),
+        ("/guide/development/", "archivebox-development", "archivebox-development", "ArchiveBox Development"),
     ]:
         article = html.Element("article")
-        article.extend(take_section(readme, key)[1:])
+        for node in take_section(readme, key)[1:]:
+            if node.get("id") == "further-reading":
+                break
+            article.append(node)
         # Adjacent README sections use empty named anchors before headings.
         # They belong with the destination rather than the preceding section.
         for anchor in article.xpath("./a[@name and not(node())]"):
@@ -305,9 +451,8 @@ def documents(site, args):
         article.set("id", fragment)
         if path == "/reference/input-sources/":
             merge_exports(article, site.moved[path][2])
-        if path == "/reference/output-types/":
-            for details in article.cssselect("details"):
-                details.set("open", "")
+        for details in article.cssselect("details"):
+            details.set("open", "")
         write(path, article, site.date, "https://github.com/ArchiveBox/ArchiveBox#" + fragment, title)
 
     # Existing repository material remains Markdown. Relative images point to
@@ -389,9 +534,6 @@ def documents(site, args):
     extension = "archivebox-browser-extension"
     _, privacy, modified, source = repository(extension, "PRIVACY.md")
     write("/apps/Extension/privacy/", privacy, modified, source + "/blob/main/PRIVACY.md")
-    community = render((args.community / "README.md").read_text())
-    community.insert(1, E.p(E.a("Community chat", href="https://zulip.archivebox.io/")))
-    write("/community/", community, date(args.community), "https://github.com/ArchiveBox/community")
     # Mintlify tabs contain authored examples in multiple languages. Native
     # details preserve every example without executing third-party MDX.
     bus_date = date(args.abxbus)

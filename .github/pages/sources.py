@@ -79,7 +79,8 @@ if __name__ == "__main__":
     if len(sys.argv) == 2:
         root.mkdir(parents=True, exist_ok=True)
         with ThreadPoolExecutor(6) as pool:
-            sources = dict(pool.map(inventory, SITES))
+            # The plugin generator uses the same checkout as the detail pages.
+            sources = dict(pool.map(inventory, (host for host in SITES if host != "plugins")))
         manifest.write_text(json.dumps(sources, sort_keys=True))
     else:
         download(root, Path(sys.argv[2]), json.loads(manifest.read_text()))

@@ -2,7 +2,7 @@ name: Build archivebox.io
 description: Assemble the public sites and manuals with the verified ArchiveBox gallery
 inputs:
   path:
-    description: Verified Core site
+    description: Rendered Core site
     required: true
   output:
     description: New directory for the combined Pages site
@@ -23,12 +23,6 @@ runs:
         path: _sources/abxbus
         sparse-checkout: docs
         persist-credentials: false
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      with:
-        repository: ArchiveBox/community
-        ref: main
-        path: _sources/community
-        persist-credentials: false
     - name: Resolve the published documentation version and README revisions
       shell: bash
       id: version
@@ -37,7 +31,8 @@ runs:
       run: |
         version="$(gh api repos/ArchiveBox/ArchiveBox/releases/latest --jq .tag_name)"
         [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-        git rev-parse --verify "refs/tags/$version^{commit}"
+        commit="$(git rev-parse --verify "refs/tags/$version^{commit}")"
+        echo "commit=$commit" >> "$GITHUB_OUTPUT"
         echo "version=$version" >> "$GITHUB_OUTPUT"
         uv run --no-project python "$GITHUB_ACTION_PATH/readmes.py" _sources/readmes
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -49,7 +44,20 @@ runs:
       if: steps.deepwiki.outputs.cache-hit != 'true'
       shell: bash
       run: uv run --no-project python "$GITHUB_ACTION_PATH/deepwiki.py" _sources/readmes/abxpkg/deepwiki
-    - name: Build versioned manuals from the release and development source
+    - name: Restore checked development manual
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: uv run --no-project python "$GITHUB_ACTION_PATH/manuals.py" _sources/dev
+    # The release source is immutable. Cache the rendered tree, not Sphinx's
+    # pickled build environment or an unrelated version of the manual.
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: release
+      with:
+        path: _sources/stable
+        key: archivebox-manual-${{ steps.version.outputs.version }}-${{ steps.version.outputs.commit }}
+    - name: Build release manual
+      if: steps.release.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ steps.version.outputs.version }}
@@ -61,6 +69,13 @@ runs:
           cd _sources/release
           READTHEDOCS_GIT_IDENTIFIER="$VERSION" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -b html docs ../stable
         )
+        rm -rf _sources/stable/.doctrees
+    # The independent docs workflow retains artifacts for seven days. On an
+    # idle branch, run its full build and link check before publishing.
+    - name: Build development manual when no checked artifact is available
+      if: hashFiles('_sources/dev/index.html') == ''
+      shell: bash
+      run: |
         uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -W -b html docs _sources/dev
         uv run --no-project python docs/check_links.py _sources/dev
     - name: Get inventories from the verified Pages deployments
@@ -71,13 +86,40 @@ runs:
         path: _sources/files
         key: archivebox-pages-${{ hashFiles('_sources/sites/sources.json') }}
         restore-keys: archivebox-pages-
-    - name: Assemble and check archivebox.io
+    # Build from Git so a documentation change doesn't have to wait for a
+    # separate Pages deploy. The gallery generator orders plugins by git history.
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        repository: ArchiveBox/abx-plugins
+        ref: main
+        path: _sources/plugins
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Render the plugin catalog from Git
+      shell: bash
+      run: |
+        ABX_MARKETPLACE_GITHUB_REF="$(git -C _sources/plugins rev-parse HEAD)"
+        export ABX_MARKETPLACE_GITHUB_REF
+        uv run --no-project --with jinja2 python _sources/plugins/docs/generate.py --output-dir _sources/sites/abx-plugins
+    - name: Verify website in Chromium and assemble archivebox.io
       shell: bash
       env:
         CORE: ${{ inputs.path }}
         OUTPUT: ${{ inputs.output }}
         VERSION: ${{ steps.version.outputs.version }}
       run: |
+        # Both checks read the original site. Keep all browser coverage and
+        # require both processes to succeed before the upload step can run.
+        (
+          CHROME_BINARY="$(command -v google-chrome)"
+          export CHROME_BINARY
+          "$CHROME_BINARY" --version
+          uv sync --locked --no-sources --no-install-project
+          uv run --no-sync --no-sources python .github/pages/verify.py "$CORE" --evidence "$RUNNER_TEMP/site-evidence"
+        ) &
+        browser=$!
         uv run --no-project python "$GITHUB_ACTION_PATH/sources.py" _sources/sites _sources/files
-        uv run "$GITHUB_ACTION_PATH/build.py" "$CORE" _sources/sites . _sources/wiki _sources/abxbus _sources/community "$OUTPUT" \
+        uv run "$GITHUB_ACTION_PATH/build.py" "$CORE" _sources/sites . _sources/wiki _sources/abxbus "$OUTPUT" \
+          --plugins _sources/plugins/abx_plugins/plugins \
           --readmes _sources/readmes --sphinx _sources/dev --stable _sources/stable --version "$VERSION"
+        wait "$browser"
