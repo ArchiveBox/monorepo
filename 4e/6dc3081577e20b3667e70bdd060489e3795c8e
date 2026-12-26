@@ -1,0 +1,19 @@
+.github/pages/build.py
+  s_fd8d2e6184ef9f::t_3952e58cd9de0b 403-404,713-715,935-939
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e6dc3081577e20b3667e70bdd060489e3795c8e",
+  "prompts": {},
+  "sessions": {
+    "s_fd8d2e6184ef9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b09c-1ce2-7c93-a79f-895e8722db68",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
