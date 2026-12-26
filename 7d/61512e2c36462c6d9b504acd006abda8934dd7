@@ -1,0 +1,19 @@
+.github/actions/upload-pages-artifact/action.yml
+  s_fd8d2e6184ef9f::t_bfe455b8910bd1 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d61512e2c36462c6d9b504acd006abda8934dd7",
+  "prompts": {},
+  "sessions": {
+    "s_fd8d2e6184ef9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b09c-1ce2-7c93-a79f-895e8722db68",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
