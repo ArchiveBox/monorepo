@@ -56,8 +56,10 @@ def captions(doc, target, prefix):
         if profile and profile not in description.lower() and profile in ("mobile", "tablet", "desktop"):
             description = description.rstrip(".") + " — " + profile
         image.set("alt", description)
-        # Append after the image. Existing captions include dimensions, controls
-        # and original file links that must remain usable.
+        # Retained figures come from the deployed page. Replace every earlier
+        # generated label while preserving the original figcaption and controls.
+        for label in figure.findall("small[@class='capture-description']"):
+            figure.remove(label)
         figure.append(E.small(description, {"class": "capture-description"}))
         # Platform subdirectories distinguish captures with identical filenames.
         filename = posixpath.relpath(urlsplit(urljoin("/screenshots/", image.get("src"))).path, "/screenshots/")
