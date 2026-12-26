@@ -84,8 +84,21 @@ def exports(module):
                     yield target.id, node.lineno
 
 
+def input_domains(config):
+    # Hook patterns accept both one domain and a list of alternatives.
+    domains = set()
+    for pattern in config.get("input_url_patterns", {}).values():
+        value = pattern.get("domain", [])
+        domains.update([value] if isinstance(value, str) else value)
+    return domains
+
+
 def contributions(card, body, root, revision, manifest):
     name = card.get("id")
+    if domains := input_domains(manifest):
+        hosts = " ".join(sorted(domains)).lower()
+        card.set("data-domains", hosts)
+        card.set("data-search", card.get("data-search") + " " + hosts)
     folder = root / name
     base = f"https://github.com/ArchiveBox/abx-plugins/blob/{revision}/abx_plugins/plugins/{name}/"
     grid = body.cssselect(".plugin-info-grid")[0]
@@ -248,7 +261,14 @@ def screenshots(root, manifests, output):
         if not target.exists():
             shutil.copyfile(file, target)
         view, _, variant = file.stem.rpartition("-")
-        if relative in shots[name]:
+        if (
+            "/" in relative
+            and view == f"snapshot-view-{name}"
+            and (name == "git" or file.parent.name in input_domains(manifests[name]))
+        ):
+            label = "Git repository" if name == "git" else "Discussion"
+            description = f"{label} — {file.parent.name} — {variant}"
+        elif relative in shots[name]:
             description = shots[name][relative][1]
         elif view in labels:
             description = labels[view] + " — " + variant
@@ -257,9 +277,17 @@ def screenshots(root, manifests, output):
                 file.stem if "." in file.stem else file.stem.replace("-", " ").capitalize().replace("Github ", "GitHub ")
             )
         shots[name][relative] = ("/plugins/screenshots/" + name + "/" + quote(relative), description)
-    # Importer setup instructions point to screenshots beside the plugin code.
     for name, config in manifests.items():
         folder = root / name
+        # The issue hook owns the discussion, while Git owns the checkout.
+        # Match the host recorded in the capture directory against the actual
+        # hook domains so e.g. Codeberg follows Gitea without a second image.
+        domains = input_domains(config)
+        for file, example in shots.get("git", {}).items():
+            host, _, image = file.partition("/")
+            if host in domains and image.startswith("snapshot-view-git-"):
+                shots[name][file] = example
+        # Importer setup instructions point to screenshots beside the plugin code.
         for step in config.get("importers_setup", []):
             relative = step.get("image")
             if not relative:
@@ -286,9 +314,21 @@ def render_screenshots(body, shots, title, destination):
         return
     devices = {"desktop": 0, "tablet": 1, "mobile": 2}
 
+    # Keep the main discussion and its repository together, then group
+    # additional hosts with their own discussion before the Git viewer.
+    hosts = {file.split("/")[0] for file in shots if f"/snapshot-view-{destination.name}-" in file}
+
     def order(file):
         view, _, device = file.rsplit(".", 1)[0].rpartition("-")
-        return (primary.index(file) if file in primary else len(primary), view, devices.get(device, 3), file)
+        host, _, slot = view.partition("/")
+        return (
+            primary.index(file) if file in primary else len(primary),
+            host if host in hosts else "",
+            slot == "snapshot-view-git",
+            view,
+            devices.get(device, 3),
+            file,
+        )
 
     gallery = E.div({"class": "plugin-screenshots", "id": "screenshots"})
     captures = []

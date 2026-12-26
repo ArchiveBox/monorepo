@@ -101,8 +101,11 @@ async function suggest() {
         const title = card.querySelector("h2").textContent.trim();
         const description = card.querySelector(".plugin-summary-description").textContent.trim();
         const names = [card.id, title.toLowerCase()];
+        // Prefer the hook for a host like Codeberg over incidental mentions
+        // in other plugins' configuration defaults.
+        const domain = card.dataset.domains?.split(" ").some(host => host.startsWith(query));
         const rank = names.includes(query) ? 0 : names.some(n => n.startsWith(query)) ? 1 :
-            names.some(n => n.includes(query)) ? 2 : description.toLowerCase().includes(query) ? 3 : 4;
+            domain || names.some(n => n.includes(query)) ? 2 : description.toLowerCase().includes(query) ? 3 : 4;
         matches.push({card, title, description, rank});
     }
     matches.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title));
