@@ -14,6 +14,7 @@ import nh3
 from cmarkgfm import github_flavored_markdown_to_html, Options
 from lxml import html
 from lxml.builder import E
+import deepwiki
 
 WIKI = {
     "home": "/docs/",
@@ -104,6 +105,8 @@ def render(text):
     body = github_flavored_markdown_to_html("```".join(parts), options=Options.CMARK_OPT_UNSAFE)
     attrs = {key: set(values) for key, values in nh3.ALLOWED_ATTRIBUTES.items()}
     attrs.setdefault("*", set()).update({"id", "align", "class", "name", "width", "height", "open"})
+    # cmark-gfm puts a fenced block's language on the pre element.
+    attrs.setdefault("pre", set()).add("lang")
     body = nh3.clean(body, attributes=attrs, link_rel=None)
     article = html.fragment_fromstring(body, create_parent="article")
     ids = set(article.xpath(".//@id"))
@@ -168,7 +171,16 @@ def documents(site, args):
             article.insert(0, E.h1(title))
         else:
             title = article.find(".//h1").text_content().strip()
-        article.append(E.p(E.a("GitHub ↗", href=source)))
+        article.append(E.p(E.a("GitHub", href=source, **{"class": "abx-github"})))
+        diagrams = article.cssselect(".language-mermaid, pre[lang=mermaid] > code")
+        for code in diagrams:
+            if path.startswith("/tools/abxpkg/"):
+                code.text = deepwiki.diagram(code.text)
+            code.getparent().set("class", "mermaid")
+            code.getparent().attrib.pop("lang", None)
+            code.drop_tag()
+        if diagrams:
+            article.append(E.script(src="https://cdn.jsdelivr.net/npm/mermaid@11.12.1/dist/mermaid.min.js", defer="defer"))
         site.write(
             doc,
             path,
@@ -198,11 +210,6 @@ def documents(site, args):
                 if key not in existing:
                     links.append(E.li(E.a(E.code(key), href="/plugins/" + plugins[0] + "/#" + key, id=key)))
             article.append(links)
-        if path == "/reference/architecture/":
-            for code in article.cssselect(".language-mermaid"):
-                code.getparent().set("class", "mermaid")
-                code.drop_tag()
-            article.append(E.script(src="https://cdn.jsdelivr.net/npm/mermaid@11.12.1/dist/mermaid.min.js", defer="defer"))
         write(path, article, wiki_date, "https://github.com/ArchiveBox/ArchiveBox/wiki/" + file.stem, title)
 
     for file in sorted(wiki.glob("*.md")):
@@ -275,6 +282,31 @@ def documents(site, args):
             nav.append(E.p(E.a("Providers", href="/tools/abxpkg/providers/")))
             nav.append(E.p(E.a("Playground", href="/tools/abxpkg/playground/")))
             nav.append(E.p(E.a("DeepWiki", href="https://deepwiki.com/ArchiveBox/abxpkg")))
+            chapters = deepwiki.pages(folder / "deepwiki")
+            paths = {}
+            for key, (label, _) in chapters.items():
+                slug = re.sub("[^a-z0-9]+", "-", label.lower()).strip("-")
+                paths[key] = "/tools/abxpkg/" + slug + "/"
+                item = E.a(label, href=paths[key])
+                if "." in key:
+                    nav[-1].append(E.li(item))
+                else:
+                    nav.extend([E.h2(item), E.ul()])
+            revision = json.loads((folder / "revision.json").read_text())["sha"]
+            for key, (_, markdown) in chapters.items():
+                chapter = render(markdown)
+                for a in chapter.cssselect("a[href]"):
+                    href = a.get("href")
+                    if href.startswith("#") and href[1:] in paths:
+                        a.set("href", paths[href[1:]])
+                    elif not href.startswith(("#", "/")) and not urlsplit(href).scheme:
+                        # MCP encodes source citations as [file.py:10-15]().
+                        filename, _, span = (href or a.text_content().strip()).partition(":")
+                        lines = "#L" + span.replace("-", "-L") if span else ""
+                        a.set("href", source + "/blob/" + revision + "/" + filename + lines)
+                title = chapter.find(".//h1")
+                title.text = title.text_content() + " · abxpkg"
+                write(paths[key], chapter, modified, source, nav=nav)
             write(link, caching, modified, source + "/blob/main/docs/provider-caching.md", nav=nav)
         for heading in article.cssselect("h2[id],h3[id]"):
             nav.append(E.p(E.a(heading.text_content(), href="#" + heading.get("id"))))
@@ -292,44 +324,8 @@ def documents(site, args):
             "ArchiveBox Skill" if name == "skill" else None,
         )
     extension = "archivebox-browser-extension"
-    text, _, modified, source = repository(extension)
-    prefix = "/apps/Extension/"
-    _, privacy, _, _ = repository(extension, "PRIVACY.md")
-    write(prefix + "privacy/", privacy, modified, source + "/blob/main/PRIVACY.md")
-    write(prefix + "features/", render(section(text, "Features")), modified, source, "ArchiveBox Browser Extension · Features")
-    stores = render(section(text, "Get the Extension")).cssselect("li")
-    for browser, index in {"chrome": 0, "brave": 0, "edge": 2, "firefox": 1, "safari": 3}.items():
-        article = E.article(E.p(deepcopy(stores[index].cssselect("a")[0])), E.h2("Setup", id="setup"))
-        article.extend(render(section(text, "Setup")))
-        if browser == "safari":
-            article.append(E.h2("Importing from Safari"))
-            article.extend(render(section(text, "Importing from Safari")))
-        gallery = prefix + "screenshots/"
-        article.append(E.h2(E.a("Screenshots", href=gallery), id="screenshots"))
-        for screen in [
-            {"chrome": "chrome-web-store", "firefox": "firefox-add-ons", "safari": "import-bookmarks"}.get(browser, "saved-urls"),
-            "popup",
-        ]:
-            article.append(
-                E.a(
-                    E.img(
-                        src=gallery + screen + "-desktop.png",
-                        alt=browser.title() + " · " + screen.replace("-", " "),
-                        loading="lazy",
-                    ),
-                    href=gallery + "#" + screen,
-                )
-            )
-        article.append(
-            E.p(
-                E.a("Privacy Policy", href=prefix + "privacy/"),
-                " · ",
-                E.a("Support", href=source + "/issues"),
-                " · ",
-                E.a("Source code", href=source),
-            )
-        )
-        write(prefix + browser + "/", article, modified, source, "ArchiveBox Browser Extension · " + browser.title())
+    _, privacy, modified, source = repository(extension, "PRIVACY.md")
+    write("/apps/Extension/privacy/", privacy, modified, source + "/blob/main/PRIVACY.md")
     community = render((args.community / "README.md").read_text())
     community.insert(1, E.p(E.a("Community chat", href="https://zulip.archivebox.io/")))
     write("/community/", community, date(args.community), "https://github.com/ArchiveBox/community")

@@ -20,7 +20,7 @@ from lxml import html
 from lxml.builder import E
 
 from sources import SITES
-from screenshots import captions
+from screenshots import captions, EXTENSION
 from manual import documents, register, wiki_url
 
 HOME = "https://archivebox.io"
@@ -35,6 +35,25 @@ HOSTS.update(
 )
 INSTALL = {"compose": "docker", "uv": "pip", "brew": "brew", "apt": "apt", "hosting": "hosted"}
 SECTIONS = ("features", "use-cases", "install", "configuration", "inputs-and-outputs", "layout-security", "background")
+BROWSERS = {
+    "chrome": "chrome.google.com",
+    "brave": "chrome.google.com",
+    "edge": "microsoftedge.microsoft.com",
+    "firefox": "addons.mozilla.org",
+    "safari": "app.archivebox.io",
+}
+# Only navigation labels are new. Each product's translated source supplies
+# the body, setup instructions and headings, regardless of section order.
+LABELS = {
+    "en": "Features|Use cases|Configuration|Inputs and outputs|Layout & security|Background|Guides|Reference|Apps|Tools|Comparison to Other Projects|Documentation|Community|Privacy|Support|Source code",
+    "es": "Funciones|Casos de uso|Configuración|Entradas y salidas|Estructura y seguridad|Contexto|Guías|Referencia|Aplicaciones|Herramientas|Comparación con otros proyectos|Documentación|Comunidad|Privacidad|Soporte|Código fuente",
+    "fr": "Fonctionnalités|Cas d’utilisation|Configuration|Entrées et sorties|Structure et sécurité|Contexte|Guides|Référence|Applications|Outils|Comparaison avec d’autres projets|Documentation|Communauté|Confidentialité|Assistance|Code source",
+    "zh": "功能|使用场景|配置|输入和输出|布局与安全|背景|指南|参考|应用|工具|与其他项目比较|文档|社区|隐私|支持|源代码",
+    "ru": "Возможности|Сценарии использования|Настройка|Входные и выходные данные|Структура и безопасность|История|Руководства|Справочник|Приложения|Инструменты|Сравнение с другими проектами|Документация|Сообщество|Конфиденциальность|Поддержка|Исходный код",
+    "ar": "الميزات|حالات الاستخدام|الإعدادات|المدخلات والمخرجات|البنية والأمان|الخلفية|الأدلة|المرجع|التطبيقات|الأدوات|المقارنة بمشاريع أخرى|الوثائق|المجتمع|الخصوصية|الدعم|الشفرة المصدرية",
+}
+LABELS = {lang: dict(zip(LABELS["en"].split("|"), labels.split("|"), strict=True)) for lang, labels in LABELS.items()}
+
 HERE = Path(__file__).parent
 # lxml's HTML parser folds names to lowercase, including case-sensitive SVG icons.
 SVG = {**adjustSVGAttributes, "lineargradient": "linearGradient", "radialgradient": "radialGradient", "clippath": "clipPath"}
@@ -42,7 +61,7 @@ SVG_NAME = re.compile(r"(?<=[< /])(" + "|".join(SVG) + r")(?=[=> ])")
 
 
 def content(node):
-    return " ".join(node.text_content().split())
+    return " ".join("".join(node.itertext()).split())
 
 
 def parse(path):
@@ -55,7 +74,9 @@ def meta(doc, key):
 
 
 def describe(root, fallback):
-    for node in root.cssselect("p, li"):
+    for node in [*root.cssselect("p"), *root.cssselect("li")]:
+        if node.xpath("ancestor::details | ancestor::*[contains(@class,'admonition')]"):
+            continue
         text = content(node)
         if len(text) > 35:
             return text if len(text) <= 170 else text[:167].rsplit(" ", 1)[0] + "…"
@@ -91,6 +112,8 @@ class Site:
                     if re.fullmatch("[a-z]{2}", p.parent.name) and parse(p).get("lang", "").split("-")[0] == p.parent.name
                 ),
             ]
+        for slug in (*BROWSERS, "features"):
+            self.languages["/apps/Extension/" + slug + "/"] = self.languages["/apps/Extension/"]
         for section in (*SECTIONS, *("install/" + name for name in INSTALL.values())):
             self.languages["/" + section + "/"] = self.languages["/"]
 
@@ -212,6 +235,14 @@ class Site:
         head = doc.find("head")
         if not title:
             title = content(head.find("title"))
+        # The wiki reuses the homepage shell, including its original metadata.
+        # Describe each article from its own content, excluding sidebar links.
+        bodies = doc.cssselect("main.manual > article, div[role=main].document")
+        if bodies:
+            description = description or describe(bodies[0], title)
+            photos = bodies[0].cssselect('img[src][alt]:not([alt=""])')
+            if photos and photos[0].get("src").startswith("/"):
+                image = image or photos[0].get("src")
         description = description or meta(doc, "description") or describe(doc.find("body"), title)
         image = image or meta(doc, "og:image") or "/assets/social-card.png"
         image = urljoin(HOME, self.link(image, source, language, set()))
@@ -245,10 +276,7 @@ class Site:
                 ("Background", "/background/"),
             ] + routes
         if path == "/apps/Extension/":
-            routes = [
-                (browser.title(), path + browser + "/")
-                for browser in ("chrome", "firefox", "safari", "brave", "edge", "features", "privacy")
-            ] + routes
+            routes = [(browser.title(), path + browser + "/") for browser in (*BROWSERS, "features", "privacy")] + routes
         if path == "/agent/":
             routes = [(label, path + label.lower() + "/") for label in ("MCP", "Skill", "README")] + routes
         for footer in doc.cssselect(".abx-footer-bottom"):
@@ -256,7 +284,7 @@ class Site:
             for label, route in routes:
                 if len(nav):
                     nav[-1].tail = " · "
-                nav.append(E.a(label, href=HOME + route))
+                nav.append(E.a(LABELS[language].get(label, label), href=HOME + route))
             footer.append(nav)
         ids = {e.get("id") for e in doc.xpath("//*[@id]")}
         for el in doc.iter():
@@ -267,6 +295,10 @@ class Site:
                 if not raw:
                     continue
                 if raw.startswith("#") and el.tag != "a":
+                    continue
+                # Always keep the source link pointed at GitHub, including the
+                # wiki page whose other inbound links now target this article.
+                if el.tag == "a" and el.get("class") == "abx-github":
                     continue
                 if "/site-base/" in raw and not raw.startswith("https:"):
                     el.set(key, "/site-base/" + raw.split("/site-base/")[-1])
@@ -281,6 +313,25 @@ class Site:
                         if part.strip()
                     ),
                 )
+        for link in doc.xpath('//a[starts-with(@href,"https://github.com/")]'):
+            if link.text:
+                link.text = link.text.replace("↗", "").rstrip()
+            for node in link.iterdescendants():
+                if node.tail:
+                    node.tail = node.tail.replace("↗", "")
+            if content(link) and not link.xpath(".//svg|.//img") and "fa-github" not in link.classes:
+                link.classes.add("abx-github")
+        # The existing footer SVG is already a separate source link. Put it
+        # first and use the same foreground color as each inline label.
+        head.append(
+            E.style("""
+            .abx-footer .abx-source{order:-1}
+            a.abx-github::before{content:"";display:inline-block;width:1em;height:1em;vertical-align:-.13em;
+                flex:none;margin-right:.32em;background-color:currentColor;
+                mask:url(/assets/plugins/github.svg) center/contain no-repeat}
+            .abx-header a.abx-github{white-space:nowrap;direction:ltr}
+        """)
+        )
         if path in ("/", "/agent/", "/install/"):
             # Tabs still work locally, but every destination is also an ordinary
             # crawlable link. Use the same labels as the visible tabs.
@@ -451,6 +502,67 @@ class Site:
                     article=True,
                 )
 
+    def extension_pages(self, doc, source, lang, date):
+        prefix = "/apps/Extension/"
+        repo = "https://github.com/ArchiveBox/archivebox-browser-extension"
+        stores = doc.get_element_by_id("get-the-extension").getnext().cssselect("a")
+        labels = LABELS[lang]
+        for slug in (*BROWSERS, "features"):
+            detail = deepcopy(doc)
+            main = detail.cssselect("main")[0]
+            for child in list(main):
+                main.remove(child)
+            heading = doc.get_element_by_id("archivebox-browser-extension")
+            title = content(heading) + " · " + (labels["Features"] if slug == "features" else slug.title())
+            main.append(E.h1(title))
+            detail.find("head").append(
+                E.style("""
+                main.markdown-body > p:first-of-type img[height]{width:30px;height:30px;vertical-align:middle;margin:0 .4em 0 0}
+                main.markdown-body ol li img[width]{display:block;height:auto;max-height:none;width:auto;max-width:min(100%,720px);margin:1rem 0}
+            """)
+            )
+            if slug == "features":
+                main.append(deepcopy(doc.get_element_by_id("features").getnext()))
+            else:
+                store = next(a for a in stores if urlsplit(a.get("href")).hostname == BROWSERS[slug])
+                main.append(E.p(deepcopy(store)))
+                for section in ["setup", "importing-from-safari"] if slug == "safari" else ["setup"]:
+                    start = doc.get_element_by_id(section)
+                    main.append(deepcopy(start))
+                    for sibling in start.itersiblings():
+                        if sibling.tag in ("h2", "hr"):
+                            break
+                        main.append(deepcopy(sibling))
+                main.append(E.h2(E.a(content(doc.get_element_by_id("screenshots")), href="/screenshots/"), id="screenshots"))
+                screen = {"chrome": "chrome-web-store", "firefox": "firefox-add-ons", "safari": "import-bookmarks"}.get(
+                    slug, "saved-urls"
+                )
+                main.append(
+                    E.a(
+                        E.img(src="/screenshots/" + screen + "-desktop.png", alt=EXTENSION[screen], loading="lazy"),
+                        href="/screenshots/#" + screen,
+                    )
+                )
+            main.append(
+                E.p(
+                    E.a(labels["Privacy"], href="/privacy/"),
+                    " · ",
+                    E.a(labels["Support"], href=repo + "/issues"),
+                    " · ",
+                    E.a(labels["Source code"], href=repo),
+                )
+            )
+            self.write(
+                detail,
+                prefix + slug + "/",
+                source,
+                date,
+                title=title,
+                description=describe(main, title),
+                language=lang,
+                article=True,
+            )
+
     def plugin_pages(self, doc, source, date):
         cards = doc.cssselect(".plugin-card[id]")
         shell = deepcopy(doc)
@@ -594,6 +706,8 @@ class Site:
                     key = anchor.get("href", "").partition("#")[2]
                     if key in SECTIONS:
                         anchor.set("href", HOME + language_path(lang, "/" + key + "/"))
+            if path == "/apps/Extension/":
+                self.extension_pages(doc, src + "/" + relative, lang, date)
             if path == "/plugins/":
                 self.plugin_pages(doc, src + "/", date)
             if path == "/agent/":
