@@ -5,7 +5,6 @@ import subprocess
 import sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from sources import fetch
 
 
 def get(repo):
@@ -20,7 +19,18 @@ def get(repo):
     extras = {"archivebox-browser-extension": ["PRIVACY.md"], "abxpkg": ["docs/provider-caching.md"]}
     for name in ["README.md", *extras.get(repo, [])]:
         (root / name).parent.mkdir(exist_ok=True)
-        (root / name).write_bytes(fetch(f"https://raw.githubusercontent.com/ArchiveBox/{repo}/{revision['sha']}/{name}"))
+        # Use the authenticated Contents API for the same commit we resolved
+        # above. The separate raw CDN has returned 503s during Pages builds.
+        data = subprocess.check_output(
+            [
+                "gh",
+                "api",
+                "-H",
+                "Accept: application/vnd.github.raw+json",
+                f"repos/ArchiveBox/{repo}/contents/{name}?ref={revision['sha']}",
+            ]
+        )
+        (root / name).write_bytes(data)
 
 
 if __name__ == "__main__":

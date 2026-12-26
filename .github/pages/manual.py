@@ -18,6 +18,7 @@ import deepwiki
 
 WIKI = {
     "home": "/docs/",
+    "screenshots": "/screenshots/",
     "quickstart": "/guide/quickstart/",
     "install": "/guide/install/",
     "docker": "/guide/docker/",
@@ -69,10 +70,6 @@ def wiki_url(name, fragment=""):
         }
         if (key, fragment) in moved:
             return moved[key, fragment]
-    if key == "setting-up-authentication" and fragment == "rest-api":
-        return "/reference/rest-api/"
-    if key == "usage" and fragment.lower() == "disk-layout":
-        return "/reference/data-layout/"
     return path + ("#" + fragment if fragment else "") if path else None
 
 
@@ -85,11 +82,83 @@ def register(wiki):
         WIKI[path.stem.lower()] = "/compare/" + path.stem + "/"
 
 
-def section(text, heading):
-    start = re.search(r"^(#{2,4}) +" + re.escape(heading) + r".*$", text, re.M)
-    if not start:
-        raise ValueError(heading)
-    return re.split(r"^#{1," + str(len(start[1])) + r"} ", text[start.end() :], maxsplit=1, flags=re.M)[0]
+def take_section(article, key):
+    # Split only on actual headings. Shell comments such as "# OR" and
+    # "# archivebox add --help" inside code fences must stay in their examples.
+    heading = article.get_element_by_id(key)
+    nodes = [heading]
+    for sibling in heading.itersiblings():
+        if sibling.tag in ("h1", "h2", "h3", "h4", "h5", "h6") and sibling.tag <= heading.tag:
+            break
+        nodes.append(sibling)
+    return nodes
+
+
+def prepare_guides(wiki):
+    register(wiki)
+    articles = {
+        file.stem.lower(): (file, render(file.read_text()))
+        for file in sorted(wiki.glob("*.md"))
+        if file.stem.lower() in WIKI and file.stem.lower() != "screenshots"
+    }
+    redirects = {}
+    moved = {}
+    # One copy of each section. Leave a link in the original flow, and track
+    # every child heading as well as the parent for incoming bookmarks.
+    for source, key, dest, title in [
+        ("quickstart", "2-get-your-list-of-urls-to-archive", "/reference/input-sources/", "Input sources"),
+        ("osint-preservation", "verify-the-evidence", "/guide/legal-evidence/", "Legal evidence"),
+        ("usage", "import-list-of-links-from-browser-history", "/guide/bookmark-archiving/", "Bookmark archiving"),
+        ("usage", "import-a-single-url", "/guide/clone-a-site/", "Clone a site"),
+        ("usage", "disk-layout", "/reference/data-layout/", "Disk layout"),
+        ("setting-up-authentication", "set-up-admin-web-ui-permissions", "/guide/team-research/", "Team research"),
+        ("setting-up-authentication", "registration-permissions-and-linking", "/guide/team-research/", "Team research"),
+        ("setting-up-authentication", "rest-api", "/reference/rest-api/", "REST API"),
+    ]:
+        file, article = articles[source]
+        nodes = take_section(article, key)
+        heading = nodes[0]
+        label = heading.text_content()
+        parent = redirects.setdefault(WIKI[source], {})
+        for node in nodes:
+            for anchor in node.xpath("descendant-or-self::*/@id"):
+                parent[anchor] = dest + "#" + anchor
+        # Sidebar links should go to the top of the relevant page. Existing
+        # bookmarks still land on the precise section within it.
+        heading.addprevious(E(heading.tag, E.a(label, href=dest if dest not in moved else parent[key]), id=key))
+        if source == "quickstart":
+            heading.text = label.removeprefix("2. ")
+        if key in ("disk-layout", "rest-api"):
+            # The section heading becomes the page title, retaining its ID.
+            heading.tag = "h1"
+            title = None
+        elif heading.tag in ("h3", "h4"):
+            heading.tag = "h2"
+        target = moved.setdefault(dest, (file, title, html.Element("article")))[2]
+        target.extend(nodes)
+    moved["/guide/clone-a-site/"][2].append(E.p(E.a("Docker Compose", href="/guide/docker/#usage")))
+    moved["/guide/bookmark-archiving/"][2].insert(0, E.p(E.a("Supported Sources", href="/reference/input-sources/")))
+    return articles, moved, redirects
+
+
+def merge_exports(article, exports):
+    # Both the README and Quickstart list browser and service export links.
+    # Keep Quickstart's descriptive labels, adding only sources it omits.
+    listing = exports.find("ul")
+    names = {a.text_content().removesuffix(" Bookmarks").removesuffix(" Posts") for a in listing.cssselect("a")}
+    for instructions in article.cssselect("li i"):
+        if not instructions.text_content().startswith("Instructions:"):
+            continue
+        for link in instructions.cssselect("a"):
+            name = link.text_content()
+            if name == "IE":
+                name = "Internet Explorer"
+            if name not in names and name != "and more...":
+                listing.append(E.li(link))
+                link.tail = None
+                names.add(name)
+        instructions.drop_tree()
+    article.extend(exports)
 
 
 def render(text):
@@ -144,7 +213,7 @@ def documents(site, args):
 
     wiki = args.wiki
     wiki_date = date(wiki)
-    readme = (args.archivebox / "README.md").read_text()
+    readme = render((args.archivebox / "README.md").read_text())
     shell = deepcopy(site.template)
     main = shell.cssselect("main")[0]
     main.clear()
@@ -191,9 +260,7 @@ def documents(site, args):
             description=description,
         )
 
-    def wiki_page(path, source, title=None, body=None):
-        file = wiki / source
-        article = render(body if body is not None else file.read_text())
+    def wiki_page(path, file, article, title=None):
         if not title and article.find(".//h1") is None:
             title = file.stem.replace("-", " ")
         if path == "/docs/":
@@ -212,40 +279,36 @@ def documents(site, args):
             article.append(links)
         write(path, article, wiki_date, "https://github.com/ArchiveBox/ArchiveBox/wiki/" + file.stem, title)
 
-    for file in sorted(wiki.glob("*.md")):
-        if file.stem.lower() in WIKI:
-            wiki_page(WIKI[file.stem.lower()], file.name)
+    for key, (file, article) in site.articles.items():
+        wiki_page(WIKI[key], file, article)
     for file in sorted((wiki / "compare").glob("*-vs-ArchiveBox.md")):
-        wiki_page(WIKI[file.stem.lower()], "compare/" + file.name, file.stem.replace("-", " "))
-    for route, source, title, part in [
-        ("guide/legal-evidence", "OSINT-Preservation", "Legal evidence", "Verify the evidence"),
-        ("guide/bookmark-archiving", "Quickstart", "Bookmark archiving", "2. Get your list"),
-        ("guide/clone-a-site", "Usage", "Clone a site", "Import a single URL"),
-        ("guide/team-research", "Setting-up-Authentication", "Team research", "Set Up Admin Web UI Permissions"),
-        ("reference/rest-api", "Setting-up-Authentication", "REST API", "REST API"),
-        ("reference/data-layout", "Usage", "Disk layout", "Disk Layout"),
+        wiki_page(WIKI[file.stem.lower()], file, render(file.read_text()), file.stem.replace("-", " "))
+    for path, (file, title, article) in site.moved.items():
+        if path != "/reference/input-sources/":
+            wiki_page(path, file, article, title)
+    for path, key, fragment, title in [
+        (
+            "/reference/input-sources/",
+            "input-formats-how-to-pass-urls-into-archivebox-for-saving",
+            "input-formats",
+            "Input sources",
+        ),
+        ("/reference/output-types/", "output-formats-what-archivebox-saves-for-each-url", "output-formats", "Output types"),
+        ("/compare/", "comparison-to-other-projects", "comparison-to-other-projects", "Comparison to Other Projects"),
     ]:
-        text = (wiki / (source + ".md")).read_text()
-        body = section(text, part)
-        if route == "guide/bookmark-archiving":
-            body += "\n" + section(text, "3. Add your URLs")
-        if route == "guide/clone-a-site":
-            body += "\n" + section((wiki / "Docker.md").read_text(), "Usage")
-        if route == "guide/team-research":
-            body += "\n" + section(text, "Registration, permissions, and linking")
-        wiki_page("/" + route + "/", source + ".md", title, body)
-    for route, part, title in [
-        ("reference/input-sources", "Input Formats", "Input sources"),
-        ("reference/output-types", "Output Formats", "Output types"),
-        ("compare", "Comparison to Other Projects", "Comparison to Other Projects"),
-    ]:
-        write(
-            "/" + route + "/",
-            render(section(readme, part)),
-            site.date,
-            "https://github.com/ArchiveBox/ArchiveBox#" + part.lower().replace(" ", "-"),
-            title,
-        )
+        article = html.Element("article")
+        article.extend(take_section(readme, key)[1:])
+        # Adjacent README sections use empty named anchors before headings.
+        # They belong with the destination rather than the preceding section.
+        for anchor in article.xpath("./a[@name and not(node())]"):
+            anchor.drop_tree()
+        article.set("id", fragment)
+        if path == "/reference/input-sources/":
+            merge_exports(article, site.moved[path][2])
+        if path == "/reference/output-types/":
+            for details in article.cssselect("details"):
+                details.set("open", "")
+        write(path, article, site.date, "https://github.com/ArchiveBox/ArchiveBox#" + fragment, title)
 
     # Existing repository material remains Markdown. Relative images point to
     # the revision used for the text, so changes upstream cannot break an export.

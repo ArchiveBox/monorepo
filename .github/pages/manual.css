@@ -7,9 +7,23 @@ main.manual { display:grid; grid-template-columns:minmax(0,1fr) 17rem; gap:3rem;
 .manual aside ul {padding:0;list-style:none}
 .manual aside li {margin:.35rem 0}
 .manual a {color:#93234c;text-decoration:underline;text-underline-offset:3px}
-.manual img {max-width:100%;height:auto}
+.manual img {display:inline-block;max-width:100%;vertical-align:middle}
+/* Respect authored icon heights, including SVGs with only a viewBox. */
+.manual img:not([height]) {height:auto}
+.manual .app-banner {display:table;width:100%;margin:1em 0}
+.manual .app-banner p {margin:0}
+.manual .app-banner p+p {display:flex;flex-wrap:wrap;gap:.4em 1em;margin-top:.45em}
+.manual .app-banner a:has(img) {display:inline-flex;align-items:center;white-space:nowrap}
+.manual .app-banner img {width:auto}
+.manual :is(p,ul,ol,pre,blockquote,table,details) {margin-block:.85em}
+.manual :is(ul,ol) {padding-inline-start:1.5em}
+.manual li > :is(p,ul,ol) {margin-block:.25em}
+.manual :is(h2,h3,h4) {clear:both}
+.manual :is(td,th) {overflow-wrap:normal}
+@media(max-width:700px){.manual img:is([align=right],[align=left]) {float:none;display:block;margin:1em auto}}
 .manual pre,.manual table {display:block;max-width:100%;overflow:auto}
 .manual pre {background:#f4ecef;padding:1em;border-radius:8px;line-height:1.5}
+.manual article#input-formats > img[align=right] {float:none;display:block;margin:1em auto}
 .manual table {border-collapse:collapse}
 .manual :is(td,th) {border:1px solid #e1bdca;padding:.55rem;vertical-align:top}
 .manual summary {cursor:pointer}

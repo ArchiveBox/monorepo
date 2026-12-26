@@ -21,7 +21,7 @@ from lxml.builder import E
 
 from sources import SITES
 from screenshots import captions, EXTENSION
-from manual import documents, register, wiki_url
+from manual import documents, prepare_guides, wiki_url
 
 HOME = "https://archivebox.io"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
@@ -33,6 +33,18 @@ HOSTS.update(
         "archivebox.io": "/",
     }
 )
+# Both the wiki and the original README link to these topics in several forms.
+README_LINKS = {
+    "input-formats": "/reference/input-sources/",
+    "output-formats": "/reference/output-types/",
+    "archive-layout": "/reference/data-layout/",
+    "screenshots": "/screenshots/",
+    "dependencies": "/docs/dev/README.html#dependencies",
+    "archivebox-development": "/docs/dev/README.html#archivebox-development",
+    "background--motivation": "/background/",
+    "comparison-to-other-projects": "/compare/",
+    "quickstart": "/install/",
+}
 INSTALL = {"compose": "docker", "uv": "pip", "brew": "brew", "apt": "apt", "hosting": "hosted"}
 SECTIONS = ("features", "use-cases", "install", "configuration", "inputs-and-outputs", "layout-security", "background")
 BROWSERS = {
@@ -162,6 +174,16 @@ class Site:
                 return raw
         url = urlsplit(urljoin(source, raw))
         fragment = unquote(url.fragment)
+        if url.hostname == "github.com":
+            repo = url.path.lower().rstrip("/")
+            if repo == "/archivebox/archivebox" and fragment.lower() in README_LINKS:
+                return README_LINKS[fragment.lower()]
+            if repo == "/archivebox/archivebox/issues/496" and fragment == "issuecomment-2080174235":
+                return "/reference/rest-api/"
+            if repo == "/archivebox/archivebox-chat-bot" and not fragment and "manual" in ids:
+                return "/agent/"
+            if repo == "/archivebox/archivebox-extension" and not fragment:
+                return "/apps/Extension/"
         if url.hostname == "github.com" and url.path == "/ArchiveBox/archivebox-chat-bot" and fragment:
             if fragment == "connect-your-apps":
                 fragment = "connect-your-chat-apps"
@@ -214,12 +236,8 @@ class Site:
             method = {"docker": "compose", "pip": "uv"}.get(method, method)
             if method in INSTALL:
                 path = "/install/" + INSTALL[method] + "/"
-        if path == "/" and fragment in {"input-formats", "output-formats", "archive-layout"}:
-            return {
-                "input-formats": "/reference/input-sources/",
-                "output-formats": "/reference/output-types/",
-                "archive-layout": "/reference/data-layout/",
-            }[fragment]
+        if path == "/" and fragment in README_LINKS:
+            return README_LINKS[fragment]
         if path == "/tools/abxpkg/" and fragment in ("providers", "global-env", "resources"):
             path += "providers/"
         if lang in self.languages.get(path, []):
@@ -233,6 +251,31 @@ class Site:
         self.pages[dest] = date[:10]
         canonical = HOME + dest
         head = doc.find("head")
+        if routes := self.redirects.get(dest):
+            # Browsers never send fragments in HTTP requests. Handle direct
+            # bookmarks and edits to the hash without adding a Back-button loop.
+            head.insert(
+                0,
+                E.script(
+                    """
+            (() => {
+                const moved = new Map(Object.entries(%s));
+                function follow() {
+                    let key;
+                    try { key = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+                    const target = moved.get(key.toLowerCase());
+                    if (!target) return;
+                    const url = new URL(target, location.origin);
+                    url.search = location.search;
+                    location.replace(url);
+                }
+                addEventListener("hashchange", follow);
+                follow();
+            })();
+            """
+                    % json.dumps(routes).replace("<", r"\u003c")
+                ),
+            )
         if not title:
             title = content(head.find("title"))
         # The wiki reuses the homepage shell, including its original metadata.
@@ -303,7 +346,16 @@ class Site:
                 if "/site-base/" in raw and not raw.startswith("https:"):
                     el.set(key, "/site-base/" + raw.split("/site-base/")[-1])
                 else:
-                    el.set(key, self.link(raw, source, language, ids))
+                    target = self.link(raw, source, language, ids)
+                    if key == "href" and el.tag == "a" and "#" in target:
+                        page, _, fragment = target.partition("#")
+                        if route := self.redirects.get(page or dest, {}).get(unquote(fragment)):
+                            target = route
+                            if content(el) in ("Supported Sources", "Disk Layout", "REST API"):
+                                target = route.partition("#")[0]
+                    if el.tag == "a" and not len(el) and el.text == raw and target.startswith("/"):
+                        el.text = HOME + target
+                    el.set(key, target)
             if el.get("srcset") and "data:" not in el.get("srcset"):
                 el.set(
                     "srcset",
@@ -700,6 +752,18 @@ class Site:
             doc = parse(page)
             if relative == "screenshots/":
                 captions(doc, target, prefix)
+                if prefix == "/":
+                    # GitHub retains underscores in plugin headings, whereas
+                    # the gallery uses hyphenated image names.
+                    doc.cssselect(".screenshot-content h1")[0].set("id", "ui-screenshots")
+                    for item in doc.cssselect("article[id]"):
+                        name = item.get("id")
+                        if name.startswith("snapshot-view-"):
+                            legacy = "snapshot-view-" + name.removeprefix("snapshot-view-").replace("-", "_")
+                            if legacy != name:
+                                item.insert(0, E.span(id=legacy))
+                        if name == "machines" and not doc.xpath('//*[@id="machine-detail"]'):
+                            item.insert(0, E.span(id="machine-detail"))
             if path == "/":
                 self.sections(doc, lang, date)
                 for anchor in doc.cssselect("header .abx-nav > a, footer a"):
@@ -751,6 +815,25 @@ class Site:
                 url = urlsplit(urljoin(HOME + path, ref))
                 if url.hostname == "archivebox.io":
                     links.setdefault((unquote(url.path), unquote(url.fragment)), path)
+        for source, routes in self.redirects.items():
+            for old, destination in routes.items():
+                page, _, fragment = destination.partition("#")
+                links[page, fragment] = source + "#" + old
+        # An old URL can still resolve successfully while sending readers to
+        # the wrong section. Check the rendered wiki navigation independently
+        # of the fragment redirects that keep old bookmarks working.
+        quickstart = parse(self.output / "guide/quickstart/index.html")
+        for label, destination in {
+            "Supported Sources": "/reference/input-sources/",
+            "Supported Outputs": "/reference/output-types/",
+            "UI Screenshots": "/screenshots/",
+            "Disk Layout": "/reference/data-layout/",
+            "REST API": "/reference/rest-api/",
+        }.items():
+            if quickstart.xpath("//aside//a[normalize-space(.)=$label]/@href", label=label) != [destination]:
+                raise ValueError(f"Expected {label} to link to {destination}")
+        if "/guide/screenshots/" in self.pages or quickstart.xpath('//article//a[contains(@href,"pinboard.in/export")]'):
+            raise ValueError("Duplicate screenshots guide or export instructions")
         for (target, fragment), source in links.items():
             if not (self.output / target.lstrip("/")).exists():
                 raise ValueError(f"{source} links to missing {target}")
@@ -767,32 +850,37 @@ class Site:
         ET.indent(sitemap)
         ET.ElementTree(sitemap).write(self.output / "sitemap.xml", encoding="utf-8", xml_declaration=True)
         (self.output / "robots.txt").write_text("User-agent: *\nAllow: /\n\nSitemap: " + HOME + "/sitemap.xml\n")
-        # The existing comparison is filed under Webrecorder's product name.
-        # A dedicated Markdown comparison takes precedence if one is added.
-        webrecorder = self.output / "compare/WebRecorder-vs-ArchiveBox"
-        if not webrecorder.exists():
-            webrecorder.mkdir()
-            path = "/compare/Browsertrix-vs-ArchiveBox/"
-            (webrecorder / "index.html").write_text(
-                f'<!doctype html><title>Browsertrix vs ArchiveBox</title><link rel="canonical" href="{HOME + path}"><meta http-equiv="refresh" content="0;url={path}"><a href="{path}">Browsertrix vs ArchiveBox</a>'
+
+        # Pages is a static host. Alias files contain only navigation, never
+        # article text, and preserve the original query and fragment.
+        def redirect(old, target, title, default_hash="", lang="en"):
+            if old in self.pages:
+                raise ValueError("Alias conflicts with page " + old)
+            alias = self.output / old.lstrip("/")
+            alias.mkdir(parents=True, exist_ok=True)
+            (alias / "index.html").write_text(
+                f'<!doctype html><html lang="{lang}"><head><title>{title}</title>'
+                f'<link rel="canonical" href="{HOME + target}"><meta name="robots" content="noindex, follow">'
+                f'<script>location.replace("{target}"+location.search+(location.hash||"{default_hash}"))</script>'
+                f'<noscript><meta http-equiv="refresh" content="0;url={target + default_hash}"></noscript>'
+                f'</head><body><a href="{target + default_hash}">{title}</a></body></html>'
             )
-        # A single Apple site serves both platforms. Keep macOS bookmarks pointing
-        # to ServerApp without adding a second indexed copy of the Apple page.
+
+        redirect("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots")
+        if "/compare/WebRecorder-vs-ArchiveBox/" not in self.pages:
+            redirect("/compare/WebRecorder-vs-ArchiveBox/", "/compare/Browsertrix-vs-ArchiveBox/", "Browsertrix vs ArchiveBox")
         for route in ("ios", "android", "windows", "extension", "electron", "macos"):
             name = {"ios": "iOS", "macos": "iOS"}.get(route, route.title())
-            path = "/apps/" + name + "/"
-            alias = self.output / "app" / route
-            alias.mkdir(parents=True, exist_ok=True)
-            anchor = "#archivebox-serverapp" if route == "macos" else ""
-            (alias / "index.html").write_text(
-                f'<!doctype html><title>ArchiveBox</title><link rel="canonical" href="{HOME + path}"><script>location.replace("{path}"+location.search+(location.hash||"{anchor}"))</script><a href="{path + anchor}">ArchiveBox</a>'
+            redirect(
+                "/app/" + route + "/", "/apps/" + name + "/", "ArchiveBox", "#archivebox-serverapp" if route == "macos" else ""
             )
         for lang in self.languages["/apps/iOS/"]:
-            path = language_path(lang, "/apps/iOS/")
-            alias = self.output / language_path(lang, "/apps/macOS/").lstrip("/")
-            alias.mkdir(parents=True, exist_ok=True)
-            (alias / "index.html").write_text(
-                f'<!doctype html><html lang="{lang}"><head><title>ArchiveBox.app</title><link rel="canonical" href="{HOME + path}"><script>location.replace("{path}"+location.search+(location.hash||"#archivebox-serverapp"))</script><noscript><meta http-equiv="refresh" content="0;url={path}#archivebox-serverapp"></noscript></head><body><a href="{path}#archivebox-serverapp">ArchiveBox.app</a></body></html>'
+            redirect(
+                language_path(lang, "/apps/macOS/"),
+                language_path(lang, "/apps/iOS/"),
+                "ArchiveBox.app",
+                "#archivebox-serverapp",
+                lang,
             )
         self.verify()
         print(f"Built {len(self.pages)} pages, {len(self.plugins)} plugins, {len(self.platforms)} chat platforms")
@@ -808,8 +896,9 @@ if __name__ == "__main__":
     parser.add_argument("--version", default="v0.9.77")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    register(args.wiki)
     site = Site(args.core, args.inputs, args.output, revision_date(args.archivebox))
+    site.articles, site.moved, site.redirects = prepare_guides(args.wiki)
+    site.redirects["/"] = {key: README_LINKS[key] for key in ("input-formats", "output-formats", "archive-layout", "screenshots")}
     site.version = args.version
     site.mount(args.core, "archivebox.io", "/")
     for domain, (repo, prefix) in SITES.items():
