@@ -1071,6 +1071,8 @@ if __name__ == "__main__":
     site.redirects["/"] = README_LINKS.copy()
     site.version = args.version
     site.mount(args.core, "archivebox.io", "/")
+    # Keep the live capture fixtures byte-for-byte intact, outside the page templates and sitemap.
+    shutil.copytree(args.core / "tests", args.output / "tests")
     for domain, (repo, prefix) in SITES.items():
         site.mount(args.inputs / repo, domain + ".archivebox.io", prefix)
     shutil.copyfile(HERE / "language.js", args.output / "language.js")
