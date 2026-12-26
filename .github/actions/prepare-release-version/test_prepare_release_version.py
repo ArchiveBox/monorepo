@@ -235,6 +235,11 @@ def test_archivebox_main_requires_a_package_or_image_change(tmp_path):
     with chdir(tmp_path):
         assert MODULE.archivebox_release_changed("HEAD^", entrypoint)
 
+    (tmp_path / "bin/pdm_build.py").touch()
+    hook = commit("Add the package build hook")
+    with chdir(tmp_path):
+        assert MODULE.archivebox_release_changed(entrypoint, hook)
+
 
 def test_remote_refs_read_branch_candidates_and_peeled_releases_together(tmp_path):
     # Use a real upload-pack and Git's trace so a second ref advertisement is observable.

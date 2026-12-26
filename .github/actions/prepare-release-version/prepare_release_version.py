@@ -125,7 +125,9 @@ def archivebox_release_changed(before: str, head: str) -> bool:
             "etc/package.json",
             "pyproject.toml",
             "uv.lock",
+            # Stable releases can still be built from the previous hook location.
             "pdm_build.py",
+            "bin/pdm_build.py",
             "Dockerfile",
             ".dockerignore",
             "bin/docker_entrypoint.sh",
