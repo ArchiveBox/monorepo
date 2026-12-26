@@ -400,6 +400,8 @@ class Site:
                 if node.tail:
                     node.tail = node.tail.replace("↗", "")
             if content(link) and not link.xpath(".//svg|.//img") and "fa-github" not in link.classes:
+                if link.xpath('../a[@class="abx-source"]'):
+                    continue
                 # The plugin and package footers reserve one column for an icon.
                 # A second badge would push the label into that narrow column.
                 for badge in link.xpath('./span[@class="footer-link-icon"]'):
@@ -708,6 +710,9 @@ class Site:
         # The original link lists live once on Resources, not in every footer.
         links = doc.get_element_by_id("resources")
         doc.cssselect(".abx-footer-local")[0].drop_tree()
+        # The upstream template puts its footer inside main. Keep the shared
+        # footer when replacing the catalog with a Markdown article.
+        doc.find("body/main").addnext(doc.cssselect("footer.abx-footer")[0])
         shell = deepcopy(doc)
         doc.cssselect(".catalog")[0].set("id", "browser")
         doc.cssselect(".catalog__head .ab-eyebrow")[0].drop_tree()
@@ -927,8 +932,11 @@ class Site:
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
             ids[path] = set(doc.xpath("//@id | //a/@name"))
-            if path.startswith("/plugins/") and not {"plugin-search", "plugin-results"} <= ids[path]:
-                raise ValueError("Missing plugin search on " + path)
+            if path.startswith("/plugins/"):
+                if not {"plugin-search", "plugin-results"} <= ids[path]:
+                    raise ValueError("Missing plugin search on " + path)
+                if len(doc.cssselect("body > footer.abx-footer")) != 1 or doc.cssselect(".abx-footer-local"):
+                    raise ValueError("Expected only the shared footer on " + path)
             if path == "/plugins/":
                 cards = doc.cssselect(".plugin-card")
                 if not cards or doc.cssselect("dialog.plugin-modal, .plugin-body"):
