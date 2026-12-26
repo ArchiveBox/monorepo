@@ -47,6 +47,7 @@ See the README project table for canonical checkout locations and setup.
 
 ## App and cross-repo verification
 
+- Always finish ArchiveBox capture verification with all snapshot plugins selected on multiple real, live URLs. Wait for the full run to finish and inspect the saved outputs before declaring the work complete. Report failures and skips. Use that completed run for the results, screenshots and demos you show the user. Limited plugin runs are for debugging only.
 - Android uses Gradle/JDK/Android SDK; Electron uses npm and its package lock; Apple uses Swift/Xcode plus the Safari preparation script; the browser extension uses pnpm/WXT. Use each repository's own documented scripts.
 - Test UI work with real local servers, browsers, emulators, or devices. Verify saved artifacts and state changes, not just build success.
 - Persona changes cross the server API and Chrome plugin. Verify cookie attributes, explicit clearing versus omitted fields, reuse of browser sessions, and unrelated-cookie preservation.
