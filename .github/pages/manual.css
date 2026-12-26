@@ -1,0 +1,25 @@
+main.manual { display:grid; grid-template-columns:minmax(0,1fr) 17rem; gap:3rem; margin:0 auto; padding:3rem 5%; max-width:1280px; font: 16px/1.65 var(--abx-font-sans); overflow-wrap:anywhere; }
+.manual article,.manual aside {min-width:0}
+.manual :is(h1,h2,h3,h4) {line-height:1.25;margin:1.5em 0 .6em}
+.manual h1 {font-size:2rem;margin-top:0}
+.manual aside {font-size:.87rem}
+.manual aside h2 {font-size:1.15rem}
+.manual aside ul {padding:0;list-style:none}
+.manual aside li {margin:.35rem 0}
+.manual a {color:#93234c;text-decoration:underline;text-underline-offset:3px}
+.manual img {max-width:100%;height:auto}
+.manual pre,.manual table {display:block;max-width:100%;overflow:auto}
+.manual pre {background:#f4ecef;padding:1em;border-radius:8px;line-height:1.5}
+.manual table {border-collapse:collapse}
+.manual :is(td,th) {border:1px solid #e1bdca;padding:.55rem;vertical-align:top}
+.manual summary {cursor:pointer}
+.manual :target {scroll-margin-top:6rem;background:#fff1d4}
+@media(max-width:850px){main.manual{grid-template-columns:minmax(0,1fr);padding:1.5rem 5%}}
+.manual article h2 {font-size:1.5rem}
+.manual article h3 {font-size:1.15rem}
+.manual article h4 {font-size:1.05rem}
+.manual {line-height:1.65}
+.manual :is(code,pre) {font-size:.9rem}
+.manual article > ul {padding-inline-start:1.25em}
+.manual aside a {text-decoration:none}
+.manual aside a:hover {text-decoration:underline}
