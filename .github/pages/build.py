@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["lxml>=6,<7", "cssselect>=1.3,<2", "cmarkgfm>=2024", "nh3>=0.3,<0.4", "html5lib==1.1"]
+# dependencies = ["lxml>=6,<7", "cssselect>=1.3,<2", "cmarkgfm>=2024", "nh3>=0.3,<0.4", "html5lib==1.1", "pillow>=11,<13"]
 # ///
 """Assemble archivebox.io from verified static sites and the synchronized wiki."""
 
@@ -664,11 +664,13 @@ class Site:
         shell.find("head").append(
             E.style(
                 """#plugin-gallery{min-width:0}.run-tab-panel{display:block}.plugin-body{overflow-wrap:anywhere}
-                .plugin-screenshots figure{margin:0;min-width:0}
-                .plugin-screenshots img{height:clamp(150px,18vw,290px);object-position:center}
+                .plugin-body .plugin-screenshots{display:grid;grid-template-columns:1fr;gap:20px}
+                .plugin-screenshots > div{display:flex;gap:12px;align-items:start}
+                .plugin-screenshots figure{margin:0;min-width:0;flex:var(--ratio) 1 0}
+                .plugin-screenshots img{display:block;width:100%;height:auto;object-position:center}
                 .plugin-screenshots figcaption{font-size:13px;text-align:center;color:var(--ab-fg-muted);padding:.4em}
-                @media(max-width:700px){.plugin-screenshots{grid-template-columns:minmax(0,1fr)}
-                    .plugin-screenshots img{height:auto;max-height:360px}}
+                @media(max-width:700px){.plugin-screenshots > div{flex-direction:column}
+                    .plugin-screenshots figure{width:100%;flex:auto}}
                 .plugin-files{display:flex;flex-wrap:wrap;gap:1em}
                 .plugin-info-card ul{margin:0;padding:0;list-style:none;font-size:14px}
                 .plugin-info-card li+li{margin-top:.55em}

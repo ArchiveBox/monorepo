@@ -4,9 +4,11 @@ import ast
 import json
 import re
 import shutil
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from lxml.builder import E
+from lxml import etree
+from PIL import Image
 from manual import render
 
 
@@ -199,8 +201,27 @@ def screenshots(root, manifests, output):
         elif view in labels:
             description = labels[view] + " — " + variant
         else:
-            description = file.stem if "." in file.stem else file.stem.replace("-", " ").capitalize()
+            description = (
+                file.stem if "." in file.stem else file.stem.replace("-", " ").capitalize().replace("Github ", "GitHub ")
+            )
         shots[name][relative] = ("/plugins/screenshots/" + name + "/" + quote(relative), description)
+    # Importer setup instructions point to screenshots beside the plugin code.
+    for name, config in manifests.items():
+        folder = root / name
+        for step in config.get("importers_setup", []):
+            relative = step.get("image")
+            if not relative:
+                continue
+            file = folder / relative
+            if ".." in file.parts or not file.resolve().is_relative_to(folder.resolve()):
+                raise ValueError(f"Invalid setup image for {name}: {relative}")
+            target = output / "plugins/screenshots" / name / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, target)
+            shots[name][relative] = (
+                "/plugins/screenshots/" + name + "/" + quote(relative),
+                step.get("image_alt") or step["title"],
+            )
     return shots
 
 
@@ -219,15 +240,35 @@ def render_screenshots(body, shots, title, destination):
 
     gallery = E.div({"class": "plugin-screenshots", "id": "screenshots"})
     captures = []
-    for file in sorted(shots, key=order):
+    for i, file in enumerate(sorted(shots, key=order)):
+        if i % 3 == 0:
+            row = E.div()
+            gallery.append(row)
         path, caption = shots[file]
         screen = file.rsplit(".", 1)[0].replace("/", "-")
         description = caption if caption.startswith(title + " — ") else title + " — " + caption
         captures.append({"id": screen, "description": description, "file": path})
-        gallery.append(
+        # Use each capture's intrinsic aspect ratio as its share of the row.
+        # All three images end up equally tall, with no crop or letterboxing.
+        asset = destination.parents[1] / unquote(path.lstrip("/"))
+        if asset.suffix == ".svg":
+            svg = etree.parse(str(asset), etree.XMLParser(resolve_entities=False)).getroot()
+            width, height = map(int, svg.get("viewBox").split()[2:])
+        else:
+            with Image.open(asset) as image:
+                width, height = image.size
+        row.append(
             E.figure(
+                {"style": f"--ratio:{width / height:.5f}"},
                 E.a(
-                    E.img(src="https://archivebox.io" + path, alt=description, loading="lazy", decoding="async"),
+                    E.img(
+                        src="https://archivebox.io" + path,
+                        width=str(width),
+                        height=str(height),
+                        alt=description,
+                        loading="lazy",
+                        decoding="async",
+                    ),
                     href="https://archivebox.io" + path,
                     target="_blank",
                     rel="noreferrer",
