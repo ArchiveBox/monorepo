@@ -20,10 +20,10 @@ services:
     security_opt: ['no-new-privileges:true']
     dns: ['1.1.1.1', '9.9.9.9']
     ports:
-      - '192.168.1.43:3128:3128'
-      - '100.112.48.121:3128:3128'
-      - '192.168.1.43:3129:3129'
-      - '100.112.48.121:3129:3129'
+      - '192.168.0.108:3128:3128'
+      - '100.100.230.102:3128:3128'
+      - '192.168.0.108:3129:3129'
+      - '100.100.230.102:3129:3129'
     volumes:
       - ${PROXY_DATA:-/mnt/scratch/archivebox-proxy}:/data
       - ./rules.json:/etc/archivebox-proxy/rules.json:ro
@@ -61,7 +61,7 @@ services:
     cpus: 1.0
     mem_limit: 128m
     security_opt: ['no-new-privileges:true']
-    ports: ['192.168.1.43:3131:8080']
+    ports: ['192.168.0.108:3131:8080']
     volumes:
       - ./vm-assets.conf:/etc/nginx/conf.d/default.conf:ro
       - ${PROXY_DATA:-/mnt/scratch/archivebox-proxy}/vm-assets:/var/cache/nginx
@@ -84,7 +84,7 @@ services:
     security_opt: ['no-new-privileges:true']
     read_only: true
     dns: ['1.1.1.1', '9.9.9.9']
-    ports: ['192.168.1.43:3130:6001']
+    ports: ['192.168.0.108:3130:6001']
     # Browsers cannot open the HTTP proxy's TCP socket. Wisp transports those
     # connections over WebSocket; the existing proxy still owns cache/egress.
     command:
