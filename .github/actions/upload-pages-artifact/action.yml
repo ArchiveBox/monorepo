@@ -1,0 +1,24 @@
+name: Upload Pages artifact
+description: Publish the verified site and its checksums for archivebox.io
+inputs:
+  path:
+    description: Directory containing the verified website
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Record the published files
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        test -s index.html
+        # The Pages artifact expires after a day. Keep a verifiable inventory
+        # with the published files so an unchanged app never needs recapturing.
+        find . -type f ! -path '*/.*' ! -name CNAME ! -name SHA256SUMS \
+          ! -name robots.txt ! -name sitemap.xml -print0 |
+          LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+        sha256sum --quiet -c SHA256SUMS
+    - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+      with:
+        path: ${{ inputs.path }}
