@@ -22,7 +22,7 @@ from lxml.builder import E
 from sources import SITES
 from screenshots import captions, EXTENSION
 from manual import documents, prepare_guides, wiki_url
-from plugins import contributions
+from plugins import contributions, screenshots, render_screenshots
 
 HOME = "https://archivebox.io"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
@@ -664,6 +664,11 @@ class Site:
         shell.find("head").append(
             E.style(
                 """#plugin-gallery{min-width:0}.run-tab-panel{display:block}.plugin-body{overflow-wrap:anywhere}
+                .plugin-screenshots figure{margin:0;min-width:0}
+                .plugin-screenshots img{height:clamp(150px,18vw,290px);object-position:center}
+                .plugin-screenshots figcaption{font-size:13px;text-align:center;color:var(--ab-fg-muted);padding:.4em}
+                @media(max-width:700px){.plugin-screenshots{grid-template-columns:minmax(0,1fr)}
+                    .plugin-screenshots img{height:auto;max-height:360px}}
                 .plugin-files{display:flex;flex-wrap:wrap;gap:1em}
                 .plugin-info-card ul{margin:0;padding:0;list-style:none;font-size:14px}
                 .plugin-info-card li+li{margin-top:.55em}
@@ -677,6 +682,7 @@ class Site:
                 @media(max-width:700px){.plugin-body :target{scroll-margin-top:12rem}}"""
             )
         )
+        self.captures = screenshots(self.plugin_root, self.plugins, self.output)
         for card in cards:
             for img in card.xpath('.//img[@data-screenshot-src or @class="plugin-card__screenshot"]'):
                 url = img.get("data-screenshot-src", img.get("src", ""))
@@ -700,10 +706,7 @@ class Site:
                     panel = body.cssselect('[data-run-panel="' + button.get("data-run-tab") + '"]')[0]
                     panel.addprevious(E.h3(content(button)))
                 bar.drop_tree()
-            for group in body.cssselect(".plugin-screenshots"):
-                group.set("id", "screenshots")
-            for image in body.cssselect("img[data-screenshot-src]"):
-                image.set("src", image.attrib.pop("data-screenshot-src"))
+            render_screenshots(body, self.captures[card.get("id")], title, self.output / path.strip("/"))
             for table in body.cssselect(".config-table"):
                 table.set("id", "configuration")
                 for code in table.cssselect("tr td:first-child > code:first-child"):
@@ -875,6 +878,10 @@ class Site:
                 name = path.split("/")[2]
                 folder = self.plugin_root / name
                 manifest = self.plugins[name]
+                expected_files = {url for url, _ in self.captures[name].values()}
+                actual = doc.xpath('//*[@id="screenshots"]//img[@alt]/@src')
+                if set(actual) != expected_files or len(actual) != len(expected_files):
+                    raise ValueError(f"Incomplete or duplicate screenshots for {path}")
                 expected = {
                     "description",
                     "configuration",

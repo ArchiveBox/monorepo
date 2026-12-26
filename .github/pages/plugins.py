@@ -2,7 +2,9 @@
 
 import ast
 import json
-from urllib.parse import quote
+import re
+import shutil
+from urllib.parse import quote, urlsplit
 
 from lxml.builder import E
 from manual import render
@@ -139,3 +141,101 @@ def contributions(card, body, root, revision, manifest):
     group("config-json", "config.json", fields)
     if not body.cssselect(".config-table"):
         files.set("id", "configuration")
+
+
+def screenshots(root, manifests, output):
+    """Collect bundled examples and related views already in the Core gallery."""
+
+    def slug(value):
+        return re.sub("[^a-z0-9]+", "-", value.lower()).strip("-")
+
+    owners = {}
+    labels = {}
+    folders = {}
+    shots = {name: {} for name in manifests}
+    for name, config in manifests.items():
+        for label in (name, config["title"]):
+            folders[slug(label).replace("-", "")] = name
+        recipe = json.loads((root / name / config["screenshot"]).read_text()) if config.get("screenshot") else {}
+        library = recipe.get("library", {})
+        for view in (
+            f"Snapshot View ({name})",
+            recipe.get("view"),
+            recipe.get("settings_example", {}).get("view"),
+            library.get("output_view"),
+            library.get("settings_view"),
+            *(item["name"] for item in recipe.get("outputs", [])),
+        ):
+            if view:
+                owners[slug(view)] = name
+                labels[slug(view)] = view
+
+    # The longest matching recipe owns related views (e.g. import history)
+    # without claiming another plugin's more specific view, such as chrome-mhtml.
+    for item in json.loads((output / "screenshots/screenshots.json").read_text()):
+        key = item["id"]
+        while key and key not in owners:
+            key = key.rpartition("-")[0]
+        if key:
+            shots[owners[key]][item["file"]] = ("/screenshots/" + item["file"], item["description"])
+
+    # The catalog generator copies only its lead triplet. Include the remaining
+    # files directly from Git, preferring plugin-owned copies of the same view.
+    bundle = root.parents[1] / "docs/screenshots"
+    for file in sorted(bundle.rglob("*")):
+        if file.suffix.lower() not in (".png", ".webp", ".jpg", ".jpeg", ".gif"):
+            continue
+        folder, relative = file.relative_to(bundle).as_posix().split("/", 1)
+        name = folders.get(slug(folder).replace("-", ""))
+        if not name:
+            continue
+        target = output / "plugins/screenshots" / name / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            shutil.copyfile(file, target)
+        view, _, variant = file.stem.rpartition("-")
+        if relative in shots[name]:
+            description = shots[name][relative][1]
+        elif view in labels:
+            description = labels[view] + " — " + variant
+        else:
+            description = file.stem if "." in file.stem else file.stem.replace("-", " ").capitalize()
+        shots[name][relative] = ("/plugins/screenshots/" + name + "/" + quote(relative), description)
+    return shots
+
+
+def render_screenshots(body, shots, title, destination):
+    # Preserve the primary view and device order for previews and Open Graph.
+    primary = [urlsplit(src).path.rsplit("/", 1)[-1] for src in body.xpath(".//img/@data-screenshot-src")]
+    for group in body.cssselect(".plugin-screenshots"):
+        group.drop_tree()
+    if not shots:
+        return
+    devices = {"desktop": 0, "tablet": 1, "mobile": 2}
+
+    def order(file):
+        view, _, device = file.rsplit(".", 1)[0].rpartition("-")
+        return (primary.index(file) if file in primary else len(primary), view, devices.get(device, 3), file)
+
+    gallery = E.div({"class": "plugin-screenshots", "id": "screenshots"})
+    captures = []
+    for file in sorted(shots, key=order):
+        path, caption = shots[file]
+        screen = file.rsplit(".", 1)[0].replace("/", "-")
+        description = caption if caption.startswith(title + " — ") else title + " — " + caption
+        captures.append({"id": screen, "description": description, "file": path})
+        gallery.append(
+            E.figure(
+                E.a(
+                    E.img(src="https://archivebox.io" + path, alt=description, loading="lazy", decoding="async"),
+                    href="https://archivebox.io" + path,
+                    target="_blank",
+                    rel="noreferrer",
+                ),
+                E.figcaption(caption),
+                id=screen,
+            )
+        )
+    body.cssselect(".plugin-info-grid")[0].addprevious(gallery)
+    destination.mkdir(exist_ok=True)
+    (destination / "screenshots.json").write_text(json.dumps(captures, indent=2, ensure_ascii=False) + "\n")
