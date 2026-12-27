@@ -22,14 +22,14 @@ sibling checkouts for `ios-archivebox` and `archivebox-browser-extension`.
 - Use existing repo commands, fixtures, helpers, and scripts.
 - Do not mock, monkeypatch, fake, simulate, skip, xfail, or weaken tests.
 - Verify behavior through real user-facing code paths and real outputs.
-- Read each repo `README.md` for the full command surface.
+- Read each repo `README.md` for its CLI commands.
 
 ## Route the work
 
-- Capture lifecycle and generic orchestration: `abx-dl`; plugin behavior, Chrome, and preview templates: `abx-plugins`; persistence/admin/API: `archivebox`.
+- Use `abx_dl.orchestrator` for plugin execution, `abx-plugins` for hooks, Chrome, and preview templates, and `archivebox` for Django models, admin, and API endpoints.
 - Android: `android-archivebox` (Gradle). Desktop cross-platform: `electron-archivebox` (npm/Electron). Apple clients and macOS server: existing `../ios-archivebox` (Swift/Xcode and `ServerApp`). Browser integration: existing `../archivebox-browser-extension` (pnpm/WXT).
 - Packaging: `debian-archivebox`, `homebrew-archivebox`, `docker-archivebox`. Docs and wiki share one `docs/` checkout with two synchronized remotes (`origin` and `wiki`). Fetch/merge both publication branches before edits; use the README dual-push configuration and verify both remote `master` SHAs match after publishing.
-- Consult each project's README, AGENTS, and relevant development guide for its toolchain and test surface; the shared uv setup covers only the Python core.
+- Consult each project's README, AGENTS, and relevant development guide for its build and test commands. The shared uv setup covers `abxbus`, `abxpkg`, `abx-plugins`, `abx-dl`, and `archivebox`.
 
 ## Keep source and runtime data separate
 
@@ -113,6 +113,6 @@ versus omitted auth fields, cookie reconciliation, browser-session reuse, and
 preferences in a real browser. For previews, inspect real captures with optional
 outputs both present and absent. Report pending device/runtime verification.
 
-Normal branch pushes run each repository's CI and release workflow. The
-monorepo release coordinator advances the dependency chain; do not prepare or
-dispatch downstream repositories manually.
+Normal branch pushes run each repository's CI and release workflow. `cascade-release.yml`
+reads `.github/release-graph.toml` and updates the next repository. Do not
+prepare or dispatch downstream releases manually.

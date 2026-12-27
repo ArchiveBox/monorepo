@@ -14,7 +14,7 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 ## Shared Standards
 
 - Use `uv` and `uv run` for Python commands. Do not use system `python`, direct `.venv/bin/python`, or `pip` commands.
-- Prefer existing repo patterns, helper APIs, fixtures, scripts, and command surfaces.
+- Prefer existing repo patterns, helper APIs, fixtures, scripts, and CLI commands.
 - Keep edits focused and minimal. Do not add wrappers, shims, aliases, or extra abstraction layers unless the current code path requires them.
 - Do not weaken assertions, skip tests, xfail tests, or accept flaky behavior.
 - No mocks, monkeypatches, fakes, simulated handlers, fake binaries, fake hooks, fake buses, or direct shortcuts around user-facing flows.
@@ -22,7 +22,7 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 - Assertions must verify real correctness: exit codes, returned values, DB state, filesystem contents, field values, rendered output, and side effects.
 - Start behavior fixes with a red failing test when a test is requested or practical.
 - Trace root causes from observed behavior. Do not paper over failures with retries, wider timeouts, broad fallbacks, or looser assertions.
-- Read each repo `README.md` for the full API, setup, release, and usage surface.
+- Read each repo `README.md` for its API, setup instructions, release process, and usage examples.
 
 ## Repos
 
@@ -30,7 +30,7 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 - `abx-dl`: standalone CLI for running ArchiveBox plugin hooks. Branch: `main`.
 - `abx-plugins`: plugin hook suite and config schemas. Branch: `main`.
 - `abxpkg`: binary/package provider library and CLI. Branch: `main`.
-- `abxbus`: multi-runtime event bus. Branch: `main`.
+- `abxbus`: event bus for Python, TypeScript, Rust, and Go. Branch: `main`.
 - `debian-archivebox`: Debian package wrapper. Branch: `main`.
 - `homebrew-archivebox`: Homebrew tap. Branch: `main`.
 
@@ -38,7 +38,7 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 - `electron-archivebox`: Electron desktop client and Docker server controls. Branch: `main`.
 - `../ios-archivebox`: Apple client, extensions, and `ServerApp` macOS server companion. Branch: `main`.
 - `../archivebox-browser-extension`: WXT extension and persona/browser-state sync. Branch: `main`.
-- `docker-archivebox`: deployment definitions. Branch: `main`.
+- `docker-archivebox`: Docker Compose and Kubernetes configuration. Branch: `main`.
 - `account-checker`: account access monitoring and recovery alongside shared browser personas; currently architecture and prototype planning. Branch: `main`.
 - `docs`: one documentation/wiki checkout, with `origin` (ArchiveBox/docs) and `wiki` (ArchiveBox/ArchiveBox.wiki) remotes. Local branch: `main`; both remote publication branches: `master`. Fetch/merge both before editing; plain `git push` is configured to publish to both. Verify equal remote SHAs after every push. See README synchronization setup.
 - Root `evals`, `bin`, and `skills`: maintained workspace tooling; `old`: historical notes and experiments.
@@ -52,8 +52,8 @@ See the README project table for canonical checkout locations and setup.
 - Test UI work with real local servers, browsers, emulators, or devices. Verify saved artifacts and state changes, not just build success.
 - Persona changes cross the server API and Chrome plugin. Verify cookie attributes, explicit clearing versus omitted fields, reuse of browser sessions, and unrelated-cookie preservation.
 - Plugins stay independent of ArchiveBox Python. Optional saved-artifact integration must be documented and tolerate absent/malformed artifacts.
-- Root setup installs only the five editable Python core projects. It does not provision mobile SDKs or app toolchains.
-- Use `.github/release-graph.toml` and the existing coordinator for dependency cascades. Do not manually dispatch downstream releases or treat a local build as a published release.
+- Root setup installs `abxbus`, `abxpkg`, `abx-plugins`, `abx-dl`, and `archivebox` as editable packages. It does not provision mobile SDKs or app toolchains.
+- Use `.github/release-graph.toml` and `.github/workflows/cascade-release.yml` for dependency updates. Do not manually dispatch downstream releases or treat a local build as a published release.
 
 ## Workspace Setup
 

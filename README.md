@@ -51,7 +51,7 @@ cd monorepo
 ./bin/setup.sh
 ```
 
-`bin/setup.sh` manages only the five Python core repos listed in `REPO_NAMES`; app, docs, and packaging repos use their own setup instructions. It clones missing core repos, tries to fast-forward existing checkouts with `git pull --ff-only` while ignoring pull failures caused by local repo state, refreshes `bin/setup_monorepo.sh` hardlinks inside each member repo so they always match the root script, creates the root `.venv`, uses `abxpkg` to project required host build tools into `.venv/abxpkg/env/bin`, and then syncs the editable packages into the shared monorepo env.
+`bin/setup.sh` manages only the five Python repos listed in `REPO_NAMES`; app, docs, and packaging repos use their own setup instructions. It clones missing repos in that list, tries to fast-forward existing checkouts with `git pull --ff-only` while ignoring pull failures caused by local repo state, refreshes `bin/setup_monorepo.sh` hardlinks inside each member repo so they always match the root script, creates the root `.venv`, uses `abxpkg` to project required host build tools into `.venv/abxpkg/env/bin`, and then syncs the editable packages into the shared monorepo env.
 
 ```bash
 uv sync --all-extras --all-groups --no-cache --active
@@ -106,8 +106,8 @@ after publication; do not point them at unpublished baseline packages.
 
 Push source changes only to the repository you are working in. Its normal CI
 reserves and bumps versions automatically, then
-publishes the exact tested release and then calls the central release coordinator
-in this monorepo. The coordinator discovers the immediate dependent from
+publishes the exact tested release and then calls `.github/workflows/cascade-release.yml`
+in this monorepo. That workflow finds the next repository in
 `.github/release-graph.toml`, updates that repository's dependency pins, and
 lets its ordinary push CI continue the chain.
 
@@ -144,14 +144,14 @@ including expanded stack cards, missing optional artifacts, and raw-file links.
 
 ### `abxbus`
 
-- Purpose: shared event bus and event schema layer used across the stack.
+- Purpose: `EventBus` dispatches events defined with `BaseEvent`.
 - Workspace dependencies: none.
 - Workspace dependents: `abx-dl`, `archivebox`.
 - Usage: keep it transport- and application-agnostic. Python lives in `abxbus/`; the TypeScript implementation lives in `abxbus/abxbus-ts`.
 
 ### `abxpkg`
 
-- Purpose: system package and binary management layer.
+- Purpose: the `abxpkg` CLI and Python API discover, install, and run binaries through `BinProvider` implementations.
 - Workspace dependencies: none.
 - Workspace dependents: `abx-plugins`, `abx-dl`, `archivebox`.
 - Usage: always use `abxpkg` for package management, binary discovery, version checks, and installation flows instead of `shutil.which`, ad hoc shell probes, or direct `subprocess.call(...)` commands.
@@ -161,27 +161,27 @@ including expanded stack cards, missing optional artifacts, and raw-file links.
 - Purpose: plugin definitions, manifests, adapters, and shared plugin helpers.
 - Workspace dependencies: `abxpkg`.
 - Workspace dependents: `abx-dl`, `archivebox`.
-- Usage: plugins are generic workers. They must not depend on `abx-dl`, `archivebox`, or any app-specific runtime knowledge.
+- Usage: plugin hooks must not depend on `abx-dl`, `archivebox`, or any app-specific runtime knowledge.
 - Inputs/outputs: plugins receive input via env vars, CLI args, and filesystem state; they emit records and progress info to stdout/stderr and write outputs to the filesystem.
 - Internal structure: plugins may depend on each other when needed, but no circular loops. Shared helpers may live in `plugins/base/utils.*`.
 - Dependency policy: do not add plugin runtime dependencies to `abx-plugins/pyproject.toml` and do not create a root `package.json`. Plugin runtime dependencies belong in `plugins/<pluginname>/config.json` under `required_binaries`, and are installed at runtime via `abxpkg`.
 
 ### `abx-dl`
 
-- Purpose: generic plugin orchestration runtime.
+- Purpose: the `abx-dl` CLI installs plugin dependencies and runs hooks.
 - Workspace dependencies: `abxbus`, `abxpkg`, `abx-plugins`.
 - Workspace dependents: `archivebox`.
-- Usage: this is the orchestration layer for installs, runs, progress, and events. Keep it generic.
+- Usage: use `abx_dl.orchestrator` for installs, hook execution, progress, and events. Keep it independent of individual plugins.
 - Boundary: `abx-dl` must not know about `archivebox`, specific plugins, or individual plugin resources. It should orchestrate plugin execution through stable generic interfaces only.
 
 ### `archivebox`
 
-- Purpose: end-user application and persistence layer.
+- Purpose: the ArchiveBox Django application, CLI, admin, API, and collection database.
 - Workspace dependencies: `abxbus`, `abxpkg`, `abx-plugins`, `abx-dl`.
 - Workspace dependents: none in this workspace.
-- Usage: `archivebox` uses `abx-dl` to install plugin binaries, run snapshot downloads, and handle plugin-facing runtime work.
+- Usage: `archivebox` uses `abx-dl` to install plugin binaries, run Snapshot hooks, and collect their results.
 - Boundary: `archivebox` should never know about individual plugins or their resources such as Chrome, and it should not re-implement functionality that already belongs in `abx-dl`.
-- Runtime model: `archivebox` listens to the `abx-dl` event stream, projects events into its database, and injects events back to steer `abx-dl`. `abx-dl` owns the actual orchestration runtime for snapshot execution and installs.
+- Runtime model: `archivebox` listens to the `abx-dl` event stream, projects events into its database, and injects events back to steer `abx-dl`. `abx-dl` runs Snapshot hooks and installs their dependencies.
 
 ## Documentation and wiki synchronization
 
