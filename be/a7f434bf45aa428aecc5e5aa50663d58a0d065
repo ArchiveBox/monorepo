@@ -1,0 +1,27 @@
+bin/check_tailscale.js
+  s_5ec7e1aa914d69::t_cc6fcfc4b6c8ea 10-13
+  s_5ec7e1aa914d69::t_c35dac36bda355 1-9,14-48
+bin/with_tailscale.py
+  s_5ec7e1aa914d69::t_cc6fcfc4b6c8ea 129
+  s_5ec7e1aa914d69::t_81762e987845da 1-86,88,90-128,130-132,135,137-143,145-148,157-173
+  s_5ec7e1aa914d69::t_68f79f88b878a8 87,89,133-134,136,144,149-156
+bin/check_tailscale.py
+  s_5ec7e1aa914d69::t_d6431a8c294b46 47
+  s_5ec7e1aa914d69::t_787c2536e0b111 1-46,48-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bea7f434bf45aa428aecc5e5aa50663d58a0d065",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
