@@ -85,12 +85,17 @@ def exports(module):
 
 
 def input_domains(config):
-    # Hook patterns accept both one domain and a list of alternatives.
-    domains = set()
-    for pattern in config.get("input_url_patterns", {}).values():
-        value = pattern.get("domain", [])
-        domains.update([value] if isinstance(value, str) else value)
-    return domains
+    patterns = list(config.get("urls", ()))
+    for hook in config.get("hooks", {}).values():
+        patterns.extend(hook.get("urls", ()))
+    return {host.removeprefix("*.") for pattern in patterns if (host := urlsplit(pattern).hostname) and host != "*"}
+
+
+def plugin_commands(folder, manifest):
+    yield from manifest.get("commands", {}).items()
+    for file in sorted((folder / "commands").glob("*")):
+        if not file.name.startswith(".") and file.is_file() and file.stat().st_mode & 0o111:
+            yield file.stem, [file.relative_to(folder).as_posix()]
 
 
 def plugin_modules(folder):
@@ -164,7 +169,7 @@ def contributions(card, body, root, revision, manifest):
     group(
         "commands",
         "Commands",
-        [source(folder / argv[0], key + " · " + " ".join(argv)) for key, argv in manifest.get("commands", {}).items()],
+        [source(folder / argv[0], key + " · " + " ".join(argv)) for key, argv in plugin_commands(folder, manifest)],
     )
     group("importers", "Importers", [item["title"] for item in manifest.get("importers", {}).values()])
     group(
