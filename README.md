@@ -185,11 +185,12 @@ including expanded stack cards, missing optional artifacts, and raw-file links.
 
 ## Documentation and wiki synchronization
 
-`docs/` is the single canonical checkout for both `ArchiveBox/docs.git` (`origin`)
-and `ArchiveBox/ArchiveBox.wiki.git` (`wiki`). Local `main` publishes to `master`
-on both remotes.
+Edit `archivebox/docs/` on `dev`. Read the Docs and archivebox.io build from this
+directory. After the HTML and link checks pass, the Documentation build publishes
+the same Git tree to `ArchiveBox/docs` and the GitHub wiki.
 
-Configure a fresh checkout once:
+Use the `docs/` checkout to reconcile direct edits to either mirror. Configure its
+two remotes once.
 
 ```bash
 cd docs
@@ -201,9 +202,11 @@ git config remote.wiki.push refs/heads/main:refs/heads/master
 git branch --set-upstream-to=origin/master main
 ```
 
-Before editing, `git fetch --all` and merge changes from both `origin/master` and
-`wiki/master`, including edits made through GitHub's wiki UI. Publish with `git push`
-to update both destinations. These pushes are sequential, not atomic: if either
-fails, reconcile that remote and push again. Verify `git ls-remote origin refs/heads/master`
-and `git ls-remote wiki refs/heads/master` report the same commit before considering
-publication complete. Do not force-push or mirror unrelated refs.
+In `docs/`, run `git fetch --all` and merge both `origin/master` and `wiki/master`
+into local `main`. Reconcile any independent edits with `archivebox/docs/` on `dev`
+and publish the reconciled tree with `git push` to both remotes. Keep both pushes
+fast-forward only. Do not force-push or mirror unrelated refs.
+
+After publication, fetch all three branches. Check `git rev-parse origin/master wiki/master`
+for identical commits. Their tree (`git rev-parse 'origin/master^{tree}'`) must match
+`git -C ../archivebox rev-parse origin/dev:docs`.
