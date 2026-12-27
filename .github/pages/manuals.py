@@ -22,6 +22,9 @@ def restore(destination):
         sha = run["head_sha"]
         if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"]).returncode:
             continue
+        # An older build can predate a page already linked from the reference sidebar.
+        if subprocess.run(["git", "diff", "--quiet", sha, "HEAD", "--", "docs"]).returncode:
+            break
         if "documentation-html" not in artifacts.names(repo, run):
             continue
         print(f"Using checked dev manual at {sha} from {run['html_url']}", flush=True)

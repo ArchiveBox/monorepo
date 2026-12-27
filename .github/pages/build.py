@@ -983,6 +983,7 @@ class Site:
             "Supported Outputs": "/reference/output-types/",
             "UI Screenshots": "/screenshots/",
             "Disk Layout": "/reference/data-layout/",
+            "Sharing and Permissions": "/reference/sharing-and-permissions/",
             "REST API": "/reference/rest-api/",
             "Webhooks": "/reference/webhooks/",
             "Command Line": "/reference/cli/",
@@ -1036,6 +1037,10 @@ class Site:
         redirect("/guide/web-archiving-community/", "/community/", "Web Archiving Community")
         redirect("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots")
         redirect("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots")
+        for alias in ("/reference/Sharing-and-Permissions/", "/docs/dev/reference/Sharing-and-Permissions/", "/docs/dev/reference/sharing-and-permissions/"):
+            # On a case-insensitive filesystem the wiki spelling already opens the same file.
+            if not (self.output / alias.lstrip("/")).exists():
+                redirect(alias, "/reference/sharing-and-permissions/", "Sharing and Permissions")
         if "/compare/WebRecorder-vs-ArchiveBox/" not in self.pages:
             redirect("/compare/WebRecorder-vs-ArchiveBox/", "/compare/Browsertrix-vs-ArchiveBox/", "Browsertrix vs ArchiveBox")
         for route in ("ios", "android", "windows", "extension", "electron", "macos"):

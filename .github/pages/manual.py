@@ -30,6 +30,7 @@ WIKI = {
     "rules-engine": "/reference/rules-engine/",
     "configuration": "/reference/configuration/",
     "security-overview": "/reference/security/",
+    "sharing-and-permissions": "/reference/sharing-and-permissions/",
     "usage": "/reference/usage/",
     "archivebox-architecture-diagrams": "/reference/architecture/",
     "web-archiving-community": "/community/",
@@ -245,9 +246,6 @@ def render(text):
         name, _, fragment = raw.partition("#")
         if name and (path := wiki_url(name, fragment)):
             link.set("href", HOME + path)
-    for img in article.cssselect("img[src]"):
-        if img.get("src").removeprefix("./").startswith("screenshots/"):
-            img.set("src", "/docs/" + img.get("src").removeprefix("./"))
     return article
 
 
@@ -289,7 +287,8 @@ def documents(site, args):
         script.drop_tree()
     shell.find("head").append(E.link(rel="stylesheet", href="/manual.css"))
     shutil.copyfile(Path(__file__).with_name("manual.css"), site.output / "manual.css")
-    shutil.copytree(wiki / "screenshots", site.output / "docs/screenshots")
+    for folder in ("screenshots", "images"):
+        shutil.copytree(wiki / folder, site.output / "docs" / folder)
     sidebar = render((wiki / "_Sidebar.md").read_text().split("\n---")[0])
     sidebar.tag = "aside"
     for h in sidebar.cssselect("h1"):
@@ -359,6 +358,12 @@ def documents(site, args):
         )
 
     def wiki_page(path, file, article, title=None):
+        # Full-size links and thumbnails share the same paths relative to the wiki root.
+        for node in article.cssselect("a[href], img[src]"):
+            key = "href" if node.tag == "a" else "src"
+            path_in_docs = node.get(key).removeprefix("./")
+            if path_in_docs.startswith(("screenshots/", "images/")):
+                node.set(key, "/docs/" + path_in_docs)
         if not title and article.find(".//h1") is None:
             title = file.stem.replace("-", " ")
         if path == "/docs/":
@@ -467,8 +472,6 @@ def documents(site, args):
         revision = json.loads((folder / "revision.json").read_text())
         text = (folder / filename).read_text()
         article = render(text)
-        for img in article.cssselect("img[src^='/docs/screenshots/']"):
-            img.set("src", img.get("src")[6:])
         for node in article.xpath(".//a[@href] | .//img[@src]"):
             key = "href" if node.tag == "a" else "src"
             raw = node.get(key)

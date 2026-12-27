@@ -12,12 +12,6 @@ runs:
   steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
-        repository: ArchiveBox/docs
-        ref: master
-        path: _sources/wiki
-        persist-credentials: false
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      with:
         repository: ArchiveBox/abxbus
         ref: main
         path: _sources/abxbus
@@ -119,7 +113,7 @@ runs:
         ) &
         browser=$!
         uv run --no-project python "$GITHUB_ACTION_PATH/sources.py" _sources/sites _sources/files
-        uv run "$GITHUB_ACTION_PATH/build.py" "$CORE" _sources/sites . _sources/wiki _sources/abxbus "$OUTPUT" \
+        uv run "$GITHUB_ACTION_PATH/build.py" "$CORE" _sources/sites . docs _sources/abxbus "$OUTPUT" \
           --plugins _sources/plugins/abx_plugins/plugins \
           --readmes _sources/readmes --sphinx _sources/dev --stable _sources/stable --version "$VERSION"
         wait "$browser"
