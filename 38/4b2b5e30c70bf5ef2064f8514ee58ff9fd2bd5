@@ -1,0 +1,22 @@
+.github/pages/build.py
+  s_5ec7e1aa914d69::t_40ea95f1a6a0d1 1049
+  s_5ec7e1aa914d69::t_82930c813d1882 987-989,1043-1046,1048,1050
+.github/pages/manual.py
+  s_5ec7e1aa914d69::t_2f5eefe355851b 34-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "384b2b5e30c70bf5ef2064f8514ee58ff9fd2bd5",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
