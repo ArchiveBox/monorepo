@@ -984,6 +984,9 @@ class Site:
             "UI Screenshots": "/screenshots/",
             "Disk Layout": "/reference/data-layout/",
             "Sharing and Permissions": "/reference/sharing-and-permissions/",
+            "ArchiveBox Query Language": "/reference/archivebox-query-language/",
+            "ArchiveBox Plugin Specification": "/reference/archivebox-plugin-specification/",
+            "Ingress, HTTPS and DNS": "/reference/ingress-https-and-dns/",
             "REST API": "/reference/rest-api/",
             "Webhooks": "/reference/webhooks/",
             "Command Line": "/reference/cli/",
@@ -1037,10 +1040,14 @@ class Site:
         redirect("/guide/web-archiving-community/", "/community/", "Web Archiving Community")
         redirect("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots")
         redirect("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots")
-        for alias in ("/reference/Sharing-and-Permissions/", "/docs/dev/reference/Sharing-and-Permissions/", "/docs/dev/reference/sharing-and-permissions/"):
+        for file, _ in self.articles.values():
+            target = f"/reference/{file.stem.lower()}/"
+            if target not in self.pages:
+                continue
             # On a case-insensitive filesystem the wiki spelling already opens the same file.
-            if not (self.output / alias.lstrip("/")).exists():
-                redirect(alias, "/reference/sharing-and-permissions/", "Sharing and Permissions")
+            for alias in (f"/reference/{file.stem}/", f"/docs/dev/reference/{file.stem}/", "/docs/dev" + target):
+                if not (self.output / alias.lstrip("/")).exists():
+                    redirect(alias, target, file.stem.replace("-", " "))
         if "/compare/WebRecorder-vs-ArchiveBox/" not in self.pages:
             redirect("/compare/WebRecorder-vs-ArchiveBox/", "/compare/Browsertrix-vs-ArchiveBox/", "Browsertrix vs ArchiveBox")
         for route in ("ios", "android", "windows", "extension", "electron", "macos"):
