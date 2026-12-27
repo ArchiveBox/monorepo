@@ -93,6 +93,14 @@ def input_domains(config):
     return domains
 
 
+def plugin_modules(folder):
+    for key in ("app", "apps", "cards", "previewers", "viewers", "staticfiles", "documents", "downloads", "middleware", "urls", "api", "limits", "services", "admin", "views"):
+        for file in (folder / f"{key}.py", folder / key / "__init__.py"):
+            if file.is_file():
+                yield key, file
+                break
+
+
 def contributions(card, body, root, revision, manifest):
     name = card.get("id")
     if domains := input_domains(manifest):
@@ -141,26 +149,17 @@ def contributions(card, body, root, revision, manifest):
 
     templates = folder / "templates"
     views = []
-    for index in sorted(templates.glob("snapshot_list/*/index.html")):
-        # Match get_snapshot_list_views: the index registers a view, not
-        # the presence of a query, title or icon on its own.
-        title = index.parent / "title.txt"
-        label = title.read_text().strip() if title.is_file() else index.parent.name.replace("_", " ").title()
-        views.append(source(index, label + " · " + index.parent.name))
-    group("snapshot-list", "Snapshot list", views)
+    for index in sorted(templates.glob("viewers/*.html")):
+        views.append(source(index, index.stem))
+    group("viewer-templates", "Viewer templates", views)
     group(
         "templates",
         "Templates",
         [source(file, file.relative_to(templates).as_posix()) for file in sorted(templates.rglob("*")) if file.is_file()],
     )
 
-    for field in ("app_module", "presentation_module"):
-        if module := manifest.get(field):
-            relative = module.removeprefix(f"abx_plugins.plugins.{name}.")
-            file = folder.joinpath(*relative.split(".")).with_suffix(".py")
-            if not file.is_file():
-                file = file.with_suffix("") / "__init__.py"
-            group(field, field, [source(file, module), *(source(file, key, line) for key, line in exports(file))])
+    for key, file in plugin_modules(folder):
+        group(key, file.relative_to(folder).as_posix(), [source(file), *(source(file, name, line) for name, line in exports(file))])
 
     group(
         "commands",
@@ -193,10 +192,10 @@ def contributions(card, body, root, revision, manifest):
                 "search_operators",
                 "search_scan",
                 "archive_result_aliases",
-                "file_preview_extensions",
+                "previewers",
                 "default_output_path",
-                "replay_assets",
-                "replay_document_patterns",
+                "static_assets",
+                "document_patterns",
                 "hook_output_groups",
                 "required_plugin_fallbacks",
                 "crawler_output_paths",
@@ -223,7 +222,8 @@ def screenshots(root, manifests, output):
     for name, config in manifests.items():
         for label in (name, config["title"]):
             folders[slug(label).replace("-", "")] = name
-        recipe = json.loads((root / name / config["screenshot"]).read_text()) if config.get("screenshot") else {}
+        recipe_path = root / name / "screenshot.json"
+        recipe = json.loads(recipe_path.read_text()) if recipe_path.is_file() else {}
         library = recipe.get("library", {})
         for view in (
             f"Snapshot View ({name})",
@@ -315,7 +315,7 @@ def render_screenshots(body, shots, title, destination):
     devices = {"desktop": 0, "tablet": 1, "mobile": 2}
 
     # Keep the main discussion and its repository together, then group
-    # additional hosts with their own discussion before the Git viewer.
+    # additional hosts with their own discussion before the Git full card.
     hosts = {file.split("/")[0] for file in shots if f"/snapshot-view-{destination.name}-" in file}
 
     def order(file):

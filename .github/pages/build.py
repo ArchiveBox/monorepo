@@ -22,7 +22,7 @@ from lxml.builder import E
 from sources import SITES
 from screenshots import captions, EXTENSION
 from manual import documents, prepare_guides, wiki_url
-from plugins import contributions, resources, screenshots, render_screenshots
+from plugins import contributions, plugin_modules, resources, screenshots, render_screenshots
 
 HOME = "https://archivebox.io"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
@@ -955,7 +955,8 @@ class Site:
                 expected = {
                     "description",
                     "configuration",
-                    *(key for key in ("app_module", "presentation_module", "commands", "importers") if manifest.get(key)),
+                    *(key for key, _ in plugin_modules(folder)),
+                    *(key for key in ("commands", "importers") if manifest.get(key)),
                 }
                 if any((folder / "templates").rglob("*.html")):
                     expected.add("templates")
