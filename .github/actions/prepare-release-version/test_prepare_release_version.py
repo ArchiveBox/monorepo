@@ -109,7 +109,7 @@ def test_cascade_leaves_version_selection_to_the_consumer():
     assert "blake2b" in workflow
 
 
-def test_downloader_cascade_updates_archivebox_development_branch():
+def test_abx_dl_cascade_updates_archivebox_development_branch():
     graph = tomllib.loads((PATH.parents[2] / "release-graph.toml").read_text())
     edge = graph["packages"]["abx-dl"]
 
