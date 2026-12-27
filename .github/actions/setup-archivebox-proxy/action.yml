@@ -155,12 +155,22 @@ runs:
         set -euo pipefail
         if [[ "$RUNNER_OS" == Linux ]]; then
           if ! command -v certutil >/dev/null; then
-            # sudo would otherwise drop the per-job proxy and trust bundle.
-            apt_environment=APT_CONFIG,http_proxy,https_proxy,no_proxy
-            if ! apt-cache show libnss3-tools >/dev/null 2>&1; then
-              sudo --preserve-env="$apt_environment" apt-get update
-            fi
-            sudo --preserve-env="$apt_environment" apt-get install -y --no-install-recommends libnss3-tools
+            # The runner cannot kill a root-owned installer when a job is
+            # cancelled. Wait in the shell so its signal traps run immediately,
+            # and let sudo forward TERM to apt instead of orphaning the dpkg lock.
+            # Keep the per-job proxy and CA configuration through sudo.
+            sudo --preserve-env=APT_CONFIG,http_proxy,https_proxy,no_proxy bash -ec '
+              if ! apt-cache show libnss3-tools >/dev/null 2>&1; then
+                apt-get update
+              fi
+              exec apt-get install -y --no-install-recommends libnss3-tools
+            ' &
+            installer_pid=$!
+            trap 'sudo kill -TERM "$installer_pid" 2>/dev/null || true' EXIT
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+            wait "$installer_pid"
+            trap - EXIT INT TERM
           fi
           # Chrome 146+ also recognizes the legacy path, which older Chrome requires.
           nss_dir="$HOME/.pki/nssdb"

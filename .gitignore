@@ -35,6 +35,10 @@ evals/site/data.json
 evals/site/data.json.tmp
 
 # Independent canonical project repositories (not vendored source)
+/Vetro/
+/archivebox-hub/
+/archivebox-windows/
+/wasmdroid/
 /android-archivebox/
 /electron-archivebox/
 /ios-archivebox/
