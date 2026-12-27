@@ -52,6 +52,7 @@ def wiki_url(name, fragment=""):
                 return "/guide/troubleshooting/#" + fragment
             return "/guide/troubleshooting/#database"
         moved = {
+            ("setting-up-search", "ripgrep"): "/guide/search-setup/#results-ranking-and-limits",
             ("configuration", "ldap"): "/reference/configuration/#ldap-settings",
             ("configuration", "puid--pgid"): "/docs/dev/Configuration.html#puid-pgid",
             ("configuration", "custom_templates_dir"): "/docs/dev/Configuration.html#custom-templates-dir",
