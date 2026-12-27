@@ -1,6 +1,6 @@
 # ArchiveBox Monorepo
 
-Development workspace for the ArchiveBox server, downloader, plugins, package
+Development workspace for the ArchiveBox server, `abx-dl`, plugins, package
 providers, native clients, browser extension, documentation, and distribution
 wrappers. Each project has its own Git repository; this repository owns the
 workspace setup, shared guidance, and release coordination.
@@ -10,7 +10,7 @@ workspace setup, shared guidance, and release coordination.
 | Project | Purpose | Canonical location in this workspace |
 | --- | --- | --- |
 | `archivebox` | Django server, collection storage, admin/API, Docker image | `archivebox/` (`dev`) |
-| `abx-dl` | Standalone downloader and generic plugin orchestration | `abx-dl/` (`main`) |
+| `abx-dl` | Standalone CLI for running ArchiveBox plugin hooks | `abx-dl/` (`main`) |
 | `abx-plugins` | Capture hooks, config schemas, output preview templates | `abx-plugins/` (`main`) |
 | `abxpkg` | Binary discovery, installation, package providers | `abxpkg/` (`main`) |
 | `abxbus` | Event bus and schemas; Python, TypeScript, Rust, Go implementations | `abxbus/` (`main`) |

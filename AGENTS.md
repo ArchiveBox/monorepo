@@ -27,7 +27,7 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 ## Repos
 
 - `archivebox`: full ArchiveBox app and Docker image. Branch: `dev`.
-- `abx-dl`: standalone downloader/extractor CLI. Branch: `main`.
+- `abx-dl`: standalone CLI for running ArchiveBox plugin hooks. Branch: `main`.
 - `abx-plugins`: plugin hook suite and config schemas. Branch: `main`.
 - `abxpkg`: binary/package provider library and CLI. Branch: `main`.
 - `abxbus`: multi-runtime event bus. Branch: `main`.
