@@ -21,6 +21,10 @@ on:
         default: ""
         type: string
     secrets:
+      AWS_ACCESS_KEY_ID:
+        required: false
+      AWS_SECRET_ACCESS_KEY:
+        required: false
       release_token:
         description: Token allowed to push the immediate dependent repository
         required: true
@@ -32,6 +36,11 @@ permissions:
 concurrency:
   group: cascade-${{ inputs.upstream_package }}
   cancel-in-progress: false
+
+env:
+  # Keep AWS activity attributable to the calling repository.
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
 jobs:
   cascade:

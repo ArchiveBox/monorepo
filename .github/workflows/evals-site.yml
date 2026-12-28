@@ -11,6 +11,11 @@ permissions:
 concurrency:
   group: github-pages-ci-evals-layout
   cancel-in-progress: false
+env:
+  # Use a separate key pair to identify AWS activity from this repository.
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID_MONOREPO }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY_MONOREPO }}
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
