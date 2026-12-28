@@ -25,10 +25,10 @@ def restore(destination):
         # An older build can predate a page already linked from the reference sidebar.
         if subprocess.run(["git", "diff", "--quiet", sha, "HEAD", "--", "docs"]).returncode:
             break
-        if "documentation-html" not in artifacts.names(repo, run):
+        if "documentation-dirhtml" not in artifacts.names(repo, run):
             continue
         print(f"Using checked dev manual at {sha} from {run['html_url']}", flush=True)
-        artifacts.download(repo, run, "documentation-html", destination)
+        artifacts.download(repo, run, "documentation-dirhtml", destination)
         (destination / "build.json").write_text(json.dumps({"revision": sha, "generatedAt": run["updated_at"]}))
         return
 

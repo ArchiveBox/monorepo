@@ -49,7 +49,7 @@ runs:
       id: release
       with:
         path: _sources/stable
-        key: archivebox-manual-${{ steps.version.outputs.version }}-${{ steps.version.outputs.commit }}
+        key: archivebox-manual-dirhtml-${{ steps.version.outputs.version }}-${{ steps.version.outputs.commit }}-${{ hashFiles('.github/scripts/docs_search.py') }}
     - name: Build release manual
       if: steps.release.outputs.cache-hit != 'true'
       shell: bash
@@ -59,9 +59,10 @@ runs:
         set -euo pipefail
         mkdir _sources/release
         git archive "$VERSION" docs archivebox README.md pyproject.toml | tar -xf - -C _sources/release
+        uv run --no-project python .github/scripts/docs_search.py --prepare _sources/release/docs
         (
           cd _sources/release
-          READTHEDOCS_GIT_IDENTIFIER="$VERSION" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -b html docs ../stable
+          READTHEDOCS_GIT_IDENTIFIER="$VERSION" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -b dirhtml docs ../stable
         )
         rm -rf _sources/stable/.doctrees
     # The independent docs workflow retains artifacts for seven days. On an
@@ -70,7 +71,7 @@ runs:
       if: hashFiles('_sources/dev/index.html') == ''
       shell: bash
       run: |
-        uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -W -b html docs _sources/dev
+        uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -W -b dirhtml docs _sources/dev
         uv run --no-project python docs/check_links.py _sources/dev
     - name: Get inventories from the verified Pages deployments
       shell: bash

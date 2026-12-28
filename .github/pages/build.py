@@ -189,6 +189,10 @@ class Site:
                 if key.startswith("ensure-browser-sessions-"):
                     return "#monitors-health-and-autofixes-issues-before-they-break-your-workflows"
                 return raw
+        # Old release templates wrote raw wiki links relative to the manual
+        # root. Their source pages now live one directory deeper.
+        if source.startswith(HOME + "/docs/") and re.match(r"^[\w.-]+\.html(?:[?#]|$)", raw):
+            source = "/".join(source.split("/")[:5]) + "/"
         url = urlsplit(urljoin(source, raw))
         fragment = unquote(url.fragment)
         if url.hostname == "github.com":
@@ -218,7 +222,7 @@ class Site:
             if url.path == "/page/apidocs/":
                 return "/docs/dev/apidocs/"
             if url.path.startswith(("/dev/", "/" + self.version + "/")):
-                return "/docs" + re.sub(r"/index\.html$", "/", url.path) + ("#" + url.fragment if url.fragment else "")
+                url = url._replace(netloc="archivebox.io", path="/docs" + url.path)
         if url.hostname not in HOSTS:
             return raw
         prefix = HOSTS[url.hostname]
@@ -228,6 +232,8 @@ class Site:
         if first in self.languages.get(prefix, [])[1:] and (not rest or prefix == "/"):
             lang, relative = first, rest
         path = prefix + relative
+        if path.startswith(("/docs/dev/", f"/docs/{self.version}/")):
+            path = re.sub(r"\.html$", "/", path).replace("/Setting-Up-Storage/", "/Setting-up-Storage/")
         if prefix == "/tools/abxbus/" and "." not in relative:
             path = path.rstrip("/") + "/"
         if path == "/plugins/" and fragment == "media":
@@ -1032,8 +1038,10 @@ class Site:
             if old in self.pages:
                 raise ValueError("Alias conflicts with page " + old)
             alias = self.output / old.lstrip("/")
-            alias.mkdir(parents=True, exist_ok=True)
-            (alias / "index.html").write_text(
+            if old.endswith("/"):
+                alias /= "index.html"
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            alias.write_text(
                 f'<!doctype html><html lang="{lang}"><head><title>{title}</title>'
                 f'<link rel="canonical" href="{HOME + target}"><meta name="robots" content="noindex, follow">'
                 f'<script>location.replace("{target}"+location.search+(location.hash||"{default_hash}"))</script>'
@@ -1041,6 +1049,15 @@ class Site:
                 f'</head><body><a href="{target + default_hash}">{title}</a></body></html>'
             )
 
+        # Serve old Sphinx bookmarks without duplicating the manual or
+        # including redirect files in the sitemap.
+        for path in self.pages:
+            if not re.fullmatch(r"/docs/[^/]+/.+/", path):
+                continue
+            old = path.rstrip("/") + ".html"
+            redirect(old, path, "ArchiveBox")
+            if old.endswith("/Setting-up-Storage.html"):
+                redirect(old.replace("Setting-up-Storage", "Setting-Up-Storage"), path, "ArchiveBox")
         redirect("/guide/web-archiving-community/", "/community/", "Web Archiving Community")
         redirect("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots")
         redirect("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots")
@@ -1107,8 +1124,10 @@ if __name__ == "__main__":
         if version == "dev" and (source / "build.json").is_file():
             publish_date = json.loads((source / "build.json").read_text())["generatedAt"]
         for page in source.rglob("*.html"):
+            if page.name != "index.html":
+                raise ValueError(f"Expected Sphinx dirhtml output, found {page}")
             relative = page.relative_to(source).as_posix()
             doc = parse(page)
-            path = prefix + relative.removesuffix("index.html") if page.name == "index.html" else prefix + relative
+            path = prefix + relative.removesuffix("index.html")
             site.write(doc, path, HOME + prefix + relative, publish_date, article=True)
     site.finish()

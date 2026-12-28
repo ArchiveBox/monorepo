@@ -57,8 +57,8 @@ def wiki_url(name, fragment=""):
         moved = {
             ("setting-up-search", "ripgrep"): "/guide/search-setup/#results-ranking-and-limits",
             ("configuration", "ldap"): "/reference/configuration/#ldap-settings",
-            ("configuration", "puid--pgid"): "/docs/dev/Configuration.html#puid-pgid",
-            ("configuration", "custom_templates_dir"): "/docs/dev/Configuration.html#custom-templates-dir",
+            ("configuration", "puid--pgid"): "/docs/dev/Configuration/#puid-pgid",
+            ("configuration", "custom_templates_dir"): "/docs/dev/Configuration/#custom-templates-dir",
             ("configuration", "save_archive_dot_org"): "/plugins/archivedotorg/#ARCHIVEDOTORG_ENABLED",
             ("configuration", "curl_user_agent"): "/reference/configuration/#USER_AGENT",
             ("install", "manual-setup"): "/guide/install/#option-c-bare-metal-setup",
@@ -323,7 +323,8 @@ def documents(site, args):
     def write(path, article, modified, source, title=None, description=None, nav=None):
         doc = deepcopy(shell)
         panel = doc.cssselect("main")[0]
-        article.classes.add("markdown-body")
+        # Generated reference pages also pass plain etree elements here.
+        article.set("class", (article.get("class", "") + " markdown-body").strip())
         panel.append(article)
         # Long commands or URLs in adjacent columns can squeeze prose to
         # one word per line. Keep short labels and icon columns compact.
@@ -448,7 +449,7 @@ def documents(site, args):
                 E.li(E.a("Rules Engine", href=WIKI["rules-engine"] + "#what-does-each-action-receive")),
                 E.li(E.a("UI Screenshots", href="/screenshots/#rule-actions")),
                 E.li(E.a(example.text_content(), href=WIKI["archiving-urls-from-google-sheets"] + "#" + example.get("id"))),
-                E.li(E.a("Python API", href="/docs/dev/apidocs/archivebox/archivebox.api.webhooks.html")),
+                E.li(E.a("Python API", href="/docs/dev/apidocs/archivebox/archivebox.api.webhooks/")),
             ),
         ),
         wiki_date,
