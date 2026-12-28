@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
@@ -33,41 +34,65 @@ def inventory(host):
     repo, _ = SITES[host]
     # Keep the publishing origins separate from the canonical public URLs.
     base = f"https://{host}.archivebox.io/"
-    files = {}
-    for line in fetch(base + "SHA256SUMS").decode().splitlines():
-        digest, name = line.split("  ./", 1)
-        if not re.fullmatch("[a-f0-9]{64}", digest) or any(part.startswith(".") or not part for part in name.split("/")):
-            raise ValueError(line)
-        files[name] = digest
-    if "index.html" not in files:
-        raise ValueError(repo)
+    try:
+        files = {}
+        for line in fetch(base + "SHA256SUMS").decode().splitlines():
+            digest, name = line.split("  ./", 1)
+            if not re.fullmatch("[a-f0-9]{64}", digest) or any(part.startswith(".") or not part for part in name.split("/")):
+                raise ValueError(f"Invalid inventory for {repo}")
+            files[name] = digest
+        if "index.html" not in files:
+            raise ValueError(f"Missing index for {repo}")
+    except (ValueError, subprocess.CalledProcessError) as error:
+        # The cache is restored after discovery, once the cache key is known.
+        print(f"::warning::Could not read {repo} inventory: {error}", flush=True)
+        return repo, (base, {})
     return repo, (base, files)
 
 
 def download(root, cache, sources):
+    previous = cache / "sources.json"
+    verified = json.loads(previous.read_text()) if previous.is_file() else {}
+
     def copy_file(item):
-        repo, origin, name, digest = item
-        target = root / repo / name
-        target.parent.mkdir(parents=True, exist_ok=True)
+        repo, origin, directory, name, digest = item
         cached = cache / digest
-        if cached.is_file():
-            data = cached.read_bytes()
-        else:
-            data = fetch(origin + quote(name))
-        # Pages can change during a build. Never publish a mix of two galleries.
+        data = cached.read_bytes() if cached.is_file() else fetch(origin + quote(name))
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"Checksum mismatch for {repo}/{name}")
+        target = directory / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
 
-    jobs = [(repo, base, name, digest) for repo, (base, files) in sources.items() for name, digest in files.items()]
-    with ThreadPoolExecutor(5) as pool:
-        list(pool.map(copy_file, jobs))
-    # Only save current content, so old VM images don't accumulate in Actions cache.
+    # Each app deploys independently. A redeploy between SHA256SUMS and the
+    # last download invalidates that entire app, including any new filenames.
+    def stage(repo, base, files):
+        if not files:
+            raise ValueError(f"Missing inventory for {repo}")
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            directory = Path(tmp) / repo
+            with ThreadPoolExecutor(5) as pool:
+                list(pool.map(copy_file, ((repo, base, directory, n, d) for n, d in files.items())))
+            directory.rename(root / repo)
+
+    current = set()
     cache.mkdir(exist_ok=True)
-    for repo, _, name, digest in jobs:
-        if not (cache / digest).exists():
-            shutil.copyfile(root / repo / name, cache / digest)
-    current = {job[-1] for job in jobs}
+    for repo, (base, files) in sources.items():
+        try:
+            stage(repo, base, files)
+        except (ValueError, subprocess.CalledProcessError) as error:
+            if repo not in verified or verified[repo][0] != base:
+                raise
+            print(f"::warning::Using previous verified {repo} site: {error}", flush=True)
+            files = verified[repo][1]
+            stage(repo, base, files)
+            sources[repo] = (base, files)
+        for name, digest in files.items():
+            if not (cache / digest).exists():
+                shutil.copyfile(root / repo / name, cache / digest)
+            current.add(digest)
+    previous.write_text(json.dumps(sources, sort_keys=True))
+    # Only save current content, so old VM images don't accumulate in Actions cache.
     for path in cache.iterdir():
         if path.is_file() and re.fullmatch("[a-f0-9]{64}", path.name) and path.name not in current:
             path.unlink()
