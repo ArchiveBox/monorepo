@@ -6,40 +6,53 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 
 ## Checkout Policy
 
-- Work only in the single canonical checkout for each project.
-- Do not create additional worktrees or duplicate clones in this workspace.
+- Before editing, read the workspace and affected repo guides, check the branch and inspect local changes.
+- Use each project’s single canonical checkout, including siblings such as `../ios-archivebox` and `../archivebox-browser-extension`. Never create extra worktrees or duplicate clones.
 - Collections may live in ignored `archivebox/data/` or `~/archivebox/data/`. Keep loose scratch data, ad hoc capture outputs, and evidence outside the source checkouts.
-- Reuse existing sibling checkouts such as `../ios-archivebox` and `../archivebox-browser-extension`; do not create duplicates to place them under this root.
 
 ## Shared Standards
 
+- Read each repo `README.md` for its API, CLI commands, setup instructions, release process, and usage examples.
 - Use `uv` and `uv run` for Python commands. Do not use system `python`, direct `.venv/bin/python`, or `pip` commands.
-- Prefer existing repo patterns, helper APIs, fixtures, scripts, and CLI commands.
-- Keep edits focused and minimal. Do not add wrappers, shims, aliases, or extra abstraction layers unless the current code path requires them.
-- Do not weaken assertions, skip tests, xfail tests, or accept flaky behavior.
-- No mocks, monkeypatches, fakes, simulated handlers, fake binaries, fake hooks, fake buses, or direct shortcuts around user-facing flows.
-- Tests and verification should use real CLI commands, REST/API calls, browser UI flows, real hooks, real installs, real subprocesses, real DB rows, real files, and existing fixtures.
-- Assertions must verify real correctness: exit codes, returned values, DB state, filesystem contents, field values, rendered output, and side effects.
-- Start behavior fixes with a red failing test when a test is requested or practical.
-- Trace root causes from observed behavior. Do not paper over failures with retries, wider timeouts, broad fallbacks, or looser assertions.
-- Read each repo `README.md` for its API, setup instructions, release process, and usage examples.
+- **Never invent new terminology, names or high-level labels.** Reuse or extend existing schemas and follow the repo’s naming and implementation patterns. Use existing helper APIs, fixtures, scripts and CLI commands.
+- Keep edits focused and minimal. Do not add wrappers, shims, aliases, layers of naming drift, or extra abstraction layers unless absolutely required.
+- Trace root causes from observed behavior. Every time you are tempted to add a retry, timeout, or fallback branch, ask if we can go a level or two deeper and prevent the underlying issue from happening in the first place. Don't assume existing code is a constraint we must work around, you are free to question upstream design decisions and propose improvements to avoid adding downstream complexity. Remember we don't care about Python API or plugin compat at all, do not add unnecessary defensiveness or compat code. We only need compat across published stable versions (no compat within dev is needed).
+- **Always write WHY comments around complex code.** Explain the constraint or tradeoff and why you ruled out alternatives. Exclude comments and docstrings from line counts and diff size limits.
+
+- Start behavior fixes with a failing test when a test is requested or practical. Do not weaken tests or assertions, skip tests, xfail tests, or accept flaky behavior.
+- For tests and verification, use real CLI commands, REST/API calls, browser UI flows, hooks, installs, subprocesses, DB rows, files, and existing fixtures. Never bypass user-facing flows. Never use mocks, monkeypatches, fakes or simulations, including for handlers, binaries, hooks or buses.
+- Assert the actual exit codes, returned values, DB state, filesystem contents, field values, rendered output, and side effects.
+- Verify the full workflow through the same UI or CLI a user would use, with live sites and real data. Never use placeholders such as example.com, invented people or contrived examples. Never piece together a substitute from separate commands, browser sessions, hooks or saved outputs. Diagnose failures and rerun the workflow. Report blocked workflows as unverified.
+- **Run all snapshot plugins for every archiving demo, capture verification and plugin change.** Archive multiple randomly chosen live URLs from Hacker News, even for changes to one plugin or none. Wait for completion, inspect saved outputs, report failures and skips, and use that run for all results, screenshots and demos. Opening a persona alone skips crawl setup.
+- **Screenshots are mandatory for every change without exception**, including backend, CLI, tests, configuration, documentation and rules. Before pushing any batch, opening a PR or reporting completion, show the user inspected screenshots of the change working. If taking a screenshot fails, troubleshoot and retry until you get it. Switch tools if needed. Never substitute other evidence.
+- **Capture the running app, browser, device or terminal directly.** Show the actual UI for UI changes. Never fabricate or reconstruct screenshots, even from real output. No `termshot`, generated images, mockups, composites or scripts that recreate a display.
+- **For logs, take a screenshot of the real terminal window showing verbatim application output.** Trigger the changed application through its normal UI, CLI or public API with real data. Show only logs it naturally emits while receiving and handling the action. Never retype, reformat, splice, simulate or add output.
+- Open and visually inspect every screenshot at its captured size before showing it. Check correctness, alignment of text and icons, spacing, contrast, readability, clipping, overlap, missing assets, loading states and rendering glitches. Fix problems, recapture and inspect again.
+
+- Never open a PR, including a draft, without an explicit user request.
+- Database migrations, schema changes and persistent indexes require a separate PR explaining the benefit. This includes migrations supplied by plugins. Never push them directly to `dev` in `archivebox` or `main` in `abx-plugins`. Wait for the user’s review and explicit approval before merging or publishing. General feature or performance requests do not authorize these changes.
+- **Every PR description** must explain the need for the change, the alternatives actually considered and why you chose this approach. Include relevant reasoning from WHY comments. Embed the inspected workflow screenshots directly in the description and verify they render.
+
+- Keep plugins independent of ArchiveBox Python. Each plugin owns its SDK imports, requests, decisions, rules, output parsing and presentation. ArchiveBox and `base` must use existing discovery, hook and presentation contracts. Never import a specific plugin or its SDK there, or branch on its name, settings, output paths or the service it calls.
+- Share code in `base` only if multiple plugins use it and it works independently of any plugin or service. Document optional use of another plugin’s saved output. Validate it locally and handle missing or malformed data without running that plugin. Disabling a plugin must stop it from sending data to external services.
+- For every plugin change, inspect ArchiveBox and `base` for plugin-specific imports (including lazy imports) and special cases. Verify disabled and independent operation. Update or add gallery scenarios and check desktop, tablet and mobile screenshots of the saved result in action. Settings screens and failed captures cannot demonstrate a working result.
 
 ## Repos
 
-- `archivebox`: full ArchiveBox app and Docker image. Branch: `dev`.
-- `abx-dl`: standalone CLI for running ArchiveBox plugin hooks. Branch: `main`.
-- `abx-plugins`: plugin hook suite and config schemas. Branch: `main`.
-- `abxpkg`: binary/package provider library and CLI. Branch: `main`.
-- `abxbus`: event bus for Python, TypeScript, Rust, and Go. Branch: `main`.
-- `debian-archivebox`: Debian package wrapper. Branch: `main`.
-- `homebrew-archivebox`: Homebrew tap. Branch: `main`.
+- `archivebox`: full ArchiveBox app and Docker image.
+- `abx-dl`: standalone CLI for running ArchiveBox plugin hooks.
+- `abx-plugins`: plugin hook suite and config schemas.
+- `abxpkg`: binary/package provider library and CLI.
+- `abxbus`: event bus for Python, TypeScript, Rust, and Go.
+- `debian-archivebox`: Debian package wrapper.
+- `homebrew-archivebox`: Homebrew tap.
 
-- `android-archivebox`: Kotlin/Compose Android client and share flow. Branch: `main`.
-- `electron-archivebox`: Electron desktop client and Docker server controls. Branch: `main`.
-- `../ios-archivebox`: Apple client, extensions, and `ServerApp` macOS server companion. Branch: `main`.
-- `../archivebox-browser-extension`: WXT extension and persona/browser-state sync. Branch: `main`.
-- `docker-archivebox`: Docker Compose and Kubernetes configuration. Branch: `main`.
-- `account-checker`: account access monitoring and recovery alongside shared browser personas; currently architecture and prototype planning. Branch: `main`.
+- `android-archivebox`: Kotlin/Compose Android client and share flow.
+- `electron-archivebox`: Electron desktop client and Docker server controls.
+- `../ios-archivebox`: Apple client, extensions, and `ServerApp` macOS server companion.
+- `../archivebox-browser-extension`: WXT extension and persona/browser-state sync.
+- `docker-archivebox`: Docker Compose and Kubernetes configuration.
+- `account-checker`: account access monitoring and recovery alongside shared browser personas; currently architecture and prototype planning.
 - `docs`: one documentation/wiki checkout, with `origin` (ArchiveBox/docs) and `wiki` (ArchiveBox/ArchiveBox.wiki) remotes. Local branch: `main`; both remote publication branches: `master`. Fetch/merge both before editing; plain `git push` is configured to publish to both. Verify equal remote SHAs after every push. See README synchronization setup.
 - Root `evals`, `bin`, and `skills`: maintained workspace tooling; `old`: historical notes and experiments.
 
@@ -47,11 +60,9 @@ See the README project table for canonical checkout locations and setup.
 
 ## App and cross-repo verification
 
-- Always finish ArchiveBox capture verification with all snapshot plugins selected on multiple real, live URLs. Wait for the full run to finish and inspect the saved outputs before declaring the work complete. Report failures and skips. Use that completed run for the results, screenshots and demos you show the user. Limited plugin runs are for debugging only.
 - Android uses Gradle/JDK/Android SDK; Electron uses npm and its package lock; Apple uses Swift/Xcode plus the Safari preparation script; the browser extension uses pnpm/WXT. Use each repository's own documented scripts.
 - Test UI work with real local servers, browsers, emulators, or devices. Verify saved artifacts and state changes, not just build success.
 - Persona changes cross the server API and Chrome plugin. Verify cookie attributes, explicit clearing versus omitted fields, reuse of browser sessions, and unrelated-cookie preservation.
-- Plugins stay independent of ArchiveBox Python. Optional saved-artifact integration must be documented and tolerate absent/malformed artifacts.
 - Root setup installs `abxbus`, `abxpkg`, `abx-plugins`, `abx-dl`, and `archivebox` as editable packages. It does not provision mobile SDKs or app toolchains.
 - Use `.github/release-graph.toml` and `.github/workflows/cascade-release.yml` for dependency updates. Do not manually dispatch downstream releases or treat a local build as a published release.
 

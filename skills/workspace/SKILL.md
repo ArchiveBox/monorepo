@@ -14,27 +14,17 @@ sibling checkouts for `ios-archivebox` and `archivebox-browser-extension`.
 
 ## Shared Rules
 
-- Work in one canonical checkout per project. Do not create worktrees or duplicate clones.
-- Keep `archivebox` on branch `dev`.
-- Keep every other repo on branch `main`.
-- Use `uv` and `uv run` for Python commands.
-- Do not use system `python`, direct `.venv/bin/python`, or `pip` commands.
-- Use existing repo commands, fixtures, helpers, and scripts.
-- Do not mock, monkeypatch, fake, simulate, skip, xfail, or weaken tests.
-- Verify behavior through real user-facing code paths and real outputs.
-- Read each repo `README.md` for its CLI commands.
+Before starting, read and follow the full `AGENTS.md` in the workspace root.
 
 ## Route the work
 
-- Use `abx_dl.orchestrator` for plugin execution, `abx-plugins` for hooks, Chrome, and preview templates, and `archivebox` for Django models, admin, and API endpoints.
+- Use [archivebox](https://github.com/ArchiveBox/ArchiveBox/blob/dev/skills/archivebox/SKILL.md) for Django, admin and API endpoints, [abx-dl](https://github.com/ArchiveBox/abx-dl/blob/main/skills/abx-dl/SKILL.md) for hook execution in `abx_dl.orchestrator`, [abx-plugins](https://github.com/ArchiveBox/abx-plugins/blob/main/skills/abx-plugins/SKILL.md) for hooks, Chrome and previews, [abxpkg](https://github.com/ArchiveBox/abxpkg/blob/main/skills/abxpkg/SKILL.md) for binaries and [abxbus](https://github.com/ArchiveBox/abxbus/blob/main/skills/abxbus/SKILL.md) for events.
 - Android: `android-archivebox` (Gradle). Desktop cross-platform: `electron-archivebox` (npm/Electron). Apple clients and macOS server: existing `../ios-archivebox` (Swift/Xcode and `ServerApp`). Browser integration: existing `../archivebox-browser-extension` (pnpm/WXT).
-- Packaging: `debian-archivebox`, `homebrew-archivebox`, `docker-archivebox`. Docs and wiki share one `docs/` checkout with two synchronized remotes (`origin` and `wiki`). Fetch/merge both publication branches before edits; use the README dual-push configuration and verify both remote `master` SHAs match after publishing.
-- Consult each project's README, AGENTS, and relevant development guide for its build and test commands. The shared uv setup covers `abxbus`, `abxpkg`, `abx-plugins`, `abx-dl`, and `archivebox`.
+- Packaging: `debian-archivebox`, `homebrew-archivebox`, `docker-archivebox`. See the workspace guide for publishing `docs/` to both remotes.
+- Consult each project’s development guide for build and test commands.
 
 ## Keep source and runtime data separate
 
-Intentional collections in ignored `archivebox/data/` or `~/archivebox/data/`
-are supported. Place temporary evidence/scratch captures outside source checkouts.
 Do not put databases, downloaded browser profiles, VM images, or backup archives
 at the monorepo root. Check ignored files as well as `git status` during cleanup;
 a clean status is not evidence of an uncluttered directory. Preserve unique
@@ -113,6 +103,4 @@ versus omitted auth fields, cookie reconciliation, browser-session reuse, and
 preferences in a real browser. For previews, inspect real captures with optional
 outputs both present and absent. Report pending device/runtime verification.
 
-Normal branch pushes run each repository's CI and release workflow. `cascade-release.yml`
-reads `.github/release-graph.toml` and updates the next repository. Do not
-prepare or dispatch downstream releases manually.
+Normal branch pushes run each repository’s CI and release workflow. Do not prepare downstream releases manually.
