@@ -1,12 +1,22 @@
-main.manual { display:grid; grid-template-columns:minmax(0,1fr) 17rem; gap:3rem; margin:0 auto; padding:3rem 5%; max-width:1280px; font: 16px/1.65 var(--abx-font-sans); overflow-wrap:anywhere; }
-.manual article,.manual aside {min-width:0}
-.manual :is(h1,h2,h3,h4) {line-height:1.25;margin:1.5em 0 .6em}
-.manual h1 {font-size:2rem;margin-top:0}
-.manual aside {font-size:.87rem}
-.manual aside h2 {font-size:1.15rem}
-.manual aside ul {padding:0;list-style:none}
-.manual aside li {margin:.35rem 0}
-.manual a {color:#93234c;text-decoration:underline;text-underline-offset:3px}
+/* The manual shares the site header, but needs a solid reading surface. */
+html:has(main.manual) {scroll-behavior:auto;scroll-padding-top:6rem}
+body:has(main.manual) {
+    --paper:#fff; --ink:#191d28; --copy:#384254; --aside-muted:#59657a;
+    --rule:#e3e7ed; --wash:#f6f8fa; --link:var(--abx-accent); --active:#f9eaf0;
+    background:var(--paper);color:var(--copy)
+}
+body:has(main.manual)::before {display:none}
+main.manual {
+    display:grid;grid-template-columns:18rem minmax(0,1fr);gap:clamp(2rem,5vw,5rem);
+    max-width:1328px;margin:auto;padding:0 1.5rem;
+    font:16px/1.7 var(--abx-font-sans);overflow-wrap:anywhere;
+}
+.manual article {min-width:0;padding:clamp(1.5rem,3.3vw,3.25rem) 0 3rem;max-width:54rem}
+.manual article h1 {letter-spacing:-.025em;max-width:none}
+.manual article :is(h2,h3,h4) {clear:both}
+.manual article > ul {padding-inline-start:1.25em}
+.manual article#input-formats > img[align=right] {float:none;display:block;margin:1em auto}
+.manual a:focus-visible,.manual summary:focus-visible {outline:2px solid var(--link);outline-offset:2px}
 .manual img {display:inline-block;max-width:100%;vertical-align:middle}
 /* Respect authored icon heights, including SVGs with only a viewBox. */
 .manual img:not([height]) {height:auto}
@@ -15,46 +25,61 @@ main.manual { display:grid; grid-template-columns:minmax(0,1fr) 17rem; gap:3rem;
 .manual .app-banner p+p {display:flex;flex-wrap:wrap;gap:.4em 1em;margin-top:.45em}
 .manual .app-banner a:has(img) {display:inline-flex;align-items:center;white-space:nowrap}
 .manual .app-banner img {width:auto}
-.manual :is(p,ul,ol,pre,blockquote,table,details) {margin-block:.85em}
-.manual :is(ul,ol) {padding-inline-start:1.5em}
-.manual li > :is(p,ul,ol) {margin-block:.25em}
-.manual :is(h2,h3,h4) {clear:both}
 .manual :is(td,th) {overflow-wrap:normal}
+.manual th {text-align:left}
 .manual td.prose {min-width:min(12rem,50vw)}
-@media(max-width:700px){.manual img:is([align=right],[align=left]) {float:none;display:block;margin:1em auto}}
-.manual pre,.manual table {display:block;max-width:100%;overflow:auto}
-.manual pre {background:#f4ecef;padding:1em;border-radius:8px;line-height:1.5}
-.manual article#input-formats > img[align=right] {float:none;display:block;margin:1em auto}
-.manual table {border-collapse:collapse}
-.manual :is(td,th) {border:1px solid #e1bdca;padding:.55rem;vertical-align:top}
 .manual summary {cursor:pointer}
-.manual :target {scroll-margin-top:6rem;background:#fff1d4}
-@media(max-width:850px){main.manual{grid-template-columns:minmax(0,1fr);padding:1.5rem 5%}}
-.manual article h2 {font-size:1.5rem}
-.manual article h3 {font-size:1.15rem}
-.manual article h4 {font-size:1.05rem}
-.manual {line-height:1.65}
-.manual :is(code,pre) {font-size:.9rem}
-.manual article > ul {padding-inline-start:1.25em}
-.manual aside a {text-decoration:none}
-.manual aside a:hover {text-decoration:underline}
-/* Keep navigation within reach even on the longest reference pages. */
-html:has(main.manual) {scroll-behavior:auto}
-.manual aside > details {margin:0}
-.manual aside a[aria-current] {font-weight:700;text-decoration:underline}
-.manual .alert {border-inline-start:3px solid #93234c;padding-inline:1rem}
-.manual .alert > p:first-child > strong:first-child {display:block;color:#93234c}
+.manual article :target {background:var(--active)}
+.manual .alert {border-inline-start:3px solid var(--link);padding-inline:1rem}
+.manual .alert > p:first-child > strong:first-child {display:block;color:var(--link)}
 .manual .plugin-keys {columns:21rem;list-style:none;padding:0}
 .manual .plugin-keys li {break-inside:avoid}
 .manual .plugin-keys a {display:block;padding:.2em 0}
-@media(min-width:851px) {
-    .manual aside {position:sticky;align-self:start;top:6rem;max-height:calc(100dvh - 7rem);overflow:auto}
-    .manual aside > details > summary {display:none}
+
+.manual aside {
+    grid-area:1 / 1;position:sticky;top:4.5rem;align-self:start;
+    height:calc(100dvh - 4.5rem);overflow:auto;scrollbar-width:thin;
+    border-right:1px solid var(--rule);padding:1.75rem 1rem 2rem 0;font-size:.875rem;line-height:1.45;
 }
+.manual aside > details {margin:0}
+.manual aside > details > summary {display:none}
+.manual aside a {color:inherit;text-decoration:none}
+.manual aside a:hover {color:var(--link)}
+.manual aside h2 {font-size:.75rem;letter-spacing:.075em;text-transform:uppercase;margin:1.35rem .65rem .5rem}
+.manual aside h3 {font-size:.82rem;color:var(--aside-muted);margin:1rem .65rem .4rem}
+.manual aside ul {list-style:none;margin:0;padding:0}
+.manual aside li {padding:.29rem .6rem;border-radius:7px}
+.manual aside li:hover {background:var(--wash)}
+.manual aside li:has(> a:only-child) {position:relative}
+.manual aside li > a:only-child::after {content:"";position:absolute;inset:0}
+.manual aside li:has(> a[aria-current]) {background:var(--active)}
+.manual aside a[aria-current] {color:var(--link);font-weight:650}
+.manual aside small {color:var(--aside-muted)}
+.manual aside details > p:first-of-type {font-size:1rem;font-weight:650;margin:0 .6rem;color:var(--ink)}
 @media(max-width:850px) {
-    main.manual {gap:1.25rem}
-    .manual aside {grid-row:1}
-    .manual aside > details > summary {color:#93234c;font-weight:700;font-size:1rem}
-    .manual :target {scroll-margin-top:12rem}
-    .manual aside li {margin:.65rem 0}
+    main.manual {grid-template-columns:minmax(0,1fr);gap:0;padding:0 5%}
+    .manual aside {position:static;height:auto;border:0;border-bottom:1px solid var(--rule);padding:0}
+    .manual aside > details > summary {display:list-item;color:var(--link);padding:.85rem 0;font-weight:600;font-size:1rem}
+    .manual aside li {padding:.65rem}
+    .manual td.prose {min-width:min(10rem,42vw)}
+    .manual article table :is(td,th) {padding:.55rem}
+    .manual img:is([align=right],[align=left]) {float:none;display:block;margin:1em auto}
+}
+@media(max-width:550px) {
+    /* Stack setting names above descriptions so long keys stay readable. */
+    .manual table:has(td:first-child a > code):not(:has(td:nth-child(3))) {
+        width:100%;
+        & thead {display:none}
+        & :is(tbody,tr,td) {display:block;width:100%;overflow-wrap:anywhere}
+        & td + td {border-top:0}
+    }
+}
+@media(prefers-color-scheme:dark) {
+    body:has(main.manual) {
+        color-scheme:dark;--paper:#0d1117;--ink:#f4f5f8;--copy:#d2d7e1;--aside-muted:#acb6c7;
+        --rule:#363b46;--wash:#21252e;--link:#ff9fc3;--active:#422636
+    }
+    body:has(main.manual) .abx-header {background:var(--paper);border-color:var(--rule);color:var(--ink)}
+    body:has(main.manual) :is(.abx-header .abx-subsite,.abx-header .abx-nav > a:not(.abx-cta),.abx-apps > summary) {color:var(--copy);border-color:var(--rule)}
+    .manual .mermaid {background:white}
 }
