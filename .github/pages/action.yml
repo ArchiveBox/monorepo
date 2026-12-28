@@ -62,17 +62,9 @@ runs:
         uv run --no-project python .github/scripts/docs_search.py --prepare _sources/release/docs
         (
           cd _sources/release
-          READTHEDOCS_GIT_IDENTIFIER="$VERSION" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -b dirhtml docs ../stable
+          READTHEDOCS_GIT_IDENTIFIER="$VERSION" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -j auto -q -b dirhtml docs ../stable
         )
         rm -rf _sources/stable/.doctrees
-    # The independent docs workflow retains artifacts for seven days. On an
-    # idle branch, run its full build and link check before publishing.
-    - name: Build development manual when no checked artifact is available
-      if: hashFiles('_sources/dev/index.html') == ''
-      shell: bash
-      run: |
-        uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -q -W -b dirhtml docs _sources/dev
-        uv run --no-project python docs/check_links.py _sources/dev
     - name: Get inventories from the verified Pages deployments
       shell: bash
       run: uv run --no-project python "$GITHUB_ACTION_PATH/sources.py" _sources/sites
@@ -113,8 +105,17 @@ runs:
           uv run --no-sync --no-sources python .github/pages/verify.py "$CORE" --evidence "$RUNNER_TEMP/site-evidence"
         ) &
         browser=$!
+        # A push can reach Pages before its checked manual exists. Run the
+        # same link checks on this checkout while Chromium verifies the site.
+        if [[ ! -f _sources/dev/index.html ]]; then
+          revision="$(git rev-parse HEAD)"
+          GITHUB_SHA="$revision" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -j auto -q -W -b dirhtml docs _sources/dev
+          uv run --no-project --python 3.12 python docs/check_links.py _sources/dev
+          jq -n --arg revision "$revision" --arg generatedAt "$(date -u +%FT%TZ)" '{revision: $revision, generatedAt: $generatedAt}' > _sources/dev/build.json
+        fi
         uv run --no-project python "$GITHUB_ACTION_PATH/sources.py" _sources/sites _sources/files
         uv run "$GITHUB_ACTION_PATH/build.py" "$CORE" _sources/sites . docs _sources/abxbus "$OUTPUT" \
           --plugins _sources/plugins/abx_plugins/plugins \
           --readmes _sources/readmes --sphinx _sources/dev --stable _sources/stable --version "$VERSION"
         wait "$browser"
+        uv run --no-project python "$GITHUB_ACTION_PATH/revisions.py" _sources "$OUTPUT/build.json" "$VERSION"

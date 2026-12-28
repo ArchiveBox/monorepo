@@ -710,6 +710,7 @@ class Site:
         doc.find("body").append(E.script(src="./catalog.js", defer=""))
         routes = self.redirects["/plugins/"] = {
             "media": "/plugins/ytdlp/",
+            "sociallist": "/plugins/discussions/",
             "resources": "/plugins/resources/",
             "context": "/plugins/resources/#context",
         }
@@ -1048,6 +1049,10 @@ class Site:
                 f'<noscript><meta http-equiv="refresh" content="0;url={target + default_hash}"></noscript>'
                 f'</head><body><a href="{target + default_hash}">{title}</a></body></html>'
             )
+
+        # Keep links into the renamed discussion viewer, including screenshot anchors.
+        if "/plugins/discussions/" in self.pages and "/plugins/sociallist/" not in self.pages:
+            redirect("/plugins/sociallist/", "/plugins/discussions/", "Discussions")
 
         # Serve old Sphinx bookmarks without duplicating the manual or
         # including redirect files in the sitemap.

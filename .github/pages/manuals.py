@@ -22,8 +22,10 @@ def restore(destination):
         sha = run["head_sha"]
         if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"]).returncode:
             continue
-        # An older build can predate a page already linked from the reference sidebar.
-        if subprocess.run(["git", "diff", "--quiet", sha, "HEAD", "--", "docs"]).returncode:
+        # Sphinx follows docs/README.md outside the tree, reads the version
+        # from pyproject.toml and generates API pages from the Python package.
+        inputs = ["docs", "README.md", "pyproject.toml", "archivebox", ".github/workflows/docs-build.yml"]
+        if subprocess.run(["git", "diff", "--quiet", sha, "HEAD", "--", *inputs]).returncode:
             break
         if "documentation-dirhtml" not in artifacts.names(repo, run):
             continue

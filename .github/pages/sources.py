@@ -50,6 +50,12 @@ def inventory(host):
     return repo, (base, files)
 
 
+def inventories():
+    with ThreadPoolExecutor(6) as pool:
+        # The plugin generator uses the same checkout as the detail pages.
+        return dict(pool.map(inventory, (host for host in SITES if host != "plugins")))
+
+
 def download(root, cache, sources):
     previous = cache / "sources.json"
     verified = json.loads(previous.read_text()) if previous.is_file() else {}
@@ -103,9 +109,6 @@ if __name__ == "__main__":
     manifest = root / "sources.json"
     if len(sys.argv) == 2:
         root.mkdir(parents=True, exist_ok=True)
-        with ThreadPoolExecutor(6) as pool:
-            # The plugin generator uses the same checkout as the detail pages.
-            sources = dict(pool.map(inventory, (host for host in SITES if host != "plugins")))
-        manifest.write_text(json.dumps(sources, sort_keys=True))
+        manifest.write_text(json.dumps(inventories(), sort_keys=True))
     else:
         download(root, Path(sys.argv[2]), json.loads(manifest.read_text()))

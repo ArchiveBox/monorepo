@@ -3,8 +3,22 @@
 import json
 import subprocess
 import sys
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPOS = [
+    "archivebox-browser-extension",
+    "archivebox-chat-bot",
+    "abxpkg",
+    "browser-session-autohealer",
+    "zfs",
+    "rclone",
+    "archivebox-js",
+    "archivebox-wacz-replay",
+    "readability-extractor",
+    "archivebox-proxy",
+    "githubusers",
+]
 
 
 def get(repo):
@@ -35,21 +49,4 @@ def get(repo):
 
 if __name__ == "__main__":
     with ThreadPoolExecutor(5) as pool:
-        list(
-            pool.map(
-                get,
-                [
-                    "archivebox-browser-extension",
-                    "archivebox-chat-bot",
-                    "abxpkg",
-                    "browser-session-autohealer",
-                    "zfs",
-                    "rclone",
-                    "archivebox-js",
-                    "archivebox-wacz-replay",
-                    "readability-extractor",
-                    "archivebox-proxy",
-                    "githubusers",
-                ],
-            )
-        )
+        list(pool.map(get, REPOS))
