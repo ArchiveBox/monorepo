@@ -289,6 +289,14 @@ def documents(site, args):
     main.set("id", "manual")
     for script in shell.xpath('//script[not(contains(@src,"chrome.js"))]'):
         script.drop_tree()
+    shell.find("head").append(
+        E.link(
+            rel="stylesheet",
+            href="https://cdn.jsdelivr.net/npm/github-markdown-css@5.9.0/github-markdown.css",
+            integrity="sha384-X2shx+NJpjDz2Pj4RRV7UUJWOF5zvFlJ8H8hzDTDEK8HIYY31T157AgGG6Kjq4w0",
+            crossorigin="anonymous",
+        )
+    )
     shell.find("head").append(E.link(rel="stylesheet", href="/manual.css"))
     shutil.copyfile(Path(__file__).with_name("manual.css"), site.output / "manual.css")
     for folder in ("screenshots", "images"):
@@ -307,11 +315,15 @@ def documents(site, args):
         }.get(link.text_content())
         if destination:
             link.set("href", destination)
-    sidebar.cssselect("a img")[0].set("alt", "ArchiveBox Documentation")
+    # The site header already displays the logo. Keep the wiki's home link.
+    home = sidebar.cssselect("a img")[0].getparent()
+    home.remove(home[0])
+    home.text = "📖 Documentation"
 
     def write(path, article, modified, source, title=None, description=None, nav=None):
         doc = deepcopy(shell)
         panel = doc.cssselect("main")[0]
+        article.classes.add("markdown-body")
         panel.append(article)
         # Long commands or URLs in adjacent columns can squeeze prose to
         # one word per line. Keep short labels and icon columns compact.
@@ -325,12 +337,21 @@ def documents(site, args):
         menu = E.details(E.summary("Documentation"), open="")
         menu.extend(list(aside))
         aside.append(menu)
-        panel.append(aside)
+        panel.insert(0, aside)
         panel.append(
             E.script("""
             const menu = document.querySelector("main.manual aside > details");
             const mobile = matchMedia("(max-width:850px)");
-            function showMenu() { menu.open = !mobile.matches; }
+            function showMenu() {
+                menu.open = !mobile.matches;
+                // Reveal the current topic without moving the article away from a URL fragment.
+                const current = menu.querySelector('[aria-current="page"]');
+                const sidebar = menu.parentElement;
+                if (menu.open && current) {
+                    const y = current.getBoundingClientRect().top - sidebar.getBoundingClientRect().top;
+                    if (y < 0 || y > sidebar.clientHeight - 48) sidebar.scrollTop += y - sidebar.clientHeight / 2;
+                }
+            }
             mobile.addEventListener("change", showMenu);
             showMenu();
         """)
