@@ -185,12 +185,16 @@ including expanded stack cards, missing optional artifacts, and raw-file links.
 
 ## Documentation and wiki synchronization
 
-Edit `archivebox/docs/` on `dev`. Read the Docs and archivebox.io build from this
-directory. After the HTML and link checks pass, the Documentation build publishes
-the same Git tree to `ArchiveBox/docs` and the GitHub wiki.
+Edit pages in the GitHub wiki, `ArchiveBox/docs` on `master`, or `archivebox/docs/`
+on `dev`. [Sync documentation](https://github.com/ArchiveBox/ArchiveBox/actions/workflows/docs-sync.yml)
+runs on wiki edits, pushes to `dev` affecting docs, and every 15 minutes.
+Read the Docs and archivebox.io build from `dev` independently of the sync.
 
-Use the `docs/` checkout to reconcile direct edits to either mirror. Configure its
-two remotes once.
+The sync imports Markdown pages and images from both mirrors. Edit build scripts
+and templates on `dev`. If Git cannot merge a page, the workflow keeps the current
+page and reports the conflicting commit ID in the run log.
+
+To edit both mirrors locally, configure the `docs/` checkout once.
 
 ```bash
 cd docs
@@ -203,10 +207,8 @@ git branch --set-upstream-to=origin/master main
 ```
 
 In `docs/`, run `git fetch --all` and merge both `origin/master` and `wiki/master`
-into local `main`. Reconcile any independent edits with `archivebox/docs/` on `dev`
-and publish the reconciled tree with `git push` to both remotes. Keep both pushes
-fast-forward only. Do not force-push or mirror unrelated refs.
+into local `main` before editing. Run `git push` to fast-forward both remotes.
 
-After publication, fetch all three branches. Check `git rev-parse origin/master wiki/master`
+After the sync finishes, fetch all three branches. Check `git rev-parse origin/master wiki/master`
 for identical commits. Their tree (`git rev-parse 'origin/master^{tree}'`) must match
 `git -C ../archivebox rev-parse origin/dev:docs`.
