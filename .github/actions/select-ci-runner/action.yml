@@ -1,5 +1,5 @@
 name: Select online CI runner pool
-description: Route overflow to GitHub-hosted Linux when local runners are busy
+description: Share Linux jobs between online local runners and GitHub-hosted runners
 inputs:
   github-token:
     description: Token with permission to read the organization's runners
@@ -18,7 +18,7 @@ outputs:
     description: Online ugNAS Linux runners available for a new job at discovery
     value: ${{ steps.select.outputs.idle-runners }}
   local-jobs:
-    description: Idle slots within the repository's local CI budget
+    description: Number of eligible jobs to queue on the local pool
     value: ${{ steps.select.outputs.local-jobs }}
 runs:
   using: composite
@@ -30,15 +30,15 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         labels='["ubuntu-26.04"]'
-        # Read both counts from one paginated response. A busy listener has
-        # no free slot for this matrix even though its status is online.
+        # GitHub fixes the runner labels at discovery. A busy listener can
+        # accept the next job as soon as its current job finishes.
         if counts=$(gh api --paginate --slurp 'orgs/ArchiveBox/actions/runners?per_page=100' | \
           jq -er '[.[].runners[] | select(.status == "online")
             | select(any(.labels[]; .name == "self-hosted"))
             | select(any(.labels[]; .name == "ugnas-linux"))]
             | [length, (map(select(.busy == false)) | length)] | @tsv'); then
           read -r online idle <<< "$counts"
-          if (( idle > 0 )); then
+          if (( online > 0 )); then
             labels='["self-hosted","ugnas-linux"]'
           fi
           echo "Idle ugNAS workers: $idle of $online online"
@@ -47,19 +47,26 @@ runs:
           idle=0
           echo '::warning::Runner availability API failed; using GitHub-hosted Linux'
         fi
-        # Only reserve one wave. Leave longer jobs on hosted Linux and
-        # honor a smaller budget if the repository has one configured.
-        jobs=$idle
+        # A budget counts jobs across the run. One wave left all 16 workers
+        # idle after 83 seconds of an 18-minute run. Bound the queue by the
+        # live pool too, so losing a host cannot strand a full fleet's work
+        # on a handful of workers. Unconfigured repos get one wave.
+        jobs=$online
         if [[ -n "${MAX_JOBS:-}" ]]; then
           if [[ ! "$MAX_JOBS" =~ ^[0-9]+$ ]]; then
             echo '::warning::Invalid CI budget; using GitHub-hosted Linux'
             jobs=0
-          elif (( 10#$MAX_JOBS < idle )); then
+          elif (( 10#$MAX_JOBS < online * 6 )); then
             jobs=$((10#$MAX_JOBS))
+          else
+            jobs=$((online * 6))
           fi
         fi
-        echo "local-jobs=$jobs" >> "$GITHUB_OUTPUT"
-        echo "idle-runners=$idle" >> "$GITHUB_OUTPUT"
-        echo "use-runner=$labels" >> "$GITHUB_OUTPUT"
-        echo "online-runners=$online" >> "$GITHUB_OUTPUT"
+        {
+          echo "local-jobs=$jobs"
+          echo "idle-runners=$idle"
+          echo "use-runner=$labels"
+          echo "online-runners=$online"
+        } >> "$GITHUB_OUTPUT"
+        echo "Local matrix job budget: $jobs"
         echo "Selected runner labels: $labels"
