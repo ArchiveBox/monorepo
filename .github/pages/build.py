@@ -528,6 +528,9 @@ class Site:
             if not (self.output / urlsplit(img.get("src")).path[1:]).is_file() and path.startswith(("/docs/", "/guide/")):
                 img.drop_tree()
         doc.set("lang", language)
+        if doc.cssselect(".abx-header .abx-nav"):
+            head.append(E.link(rel="stylesheet", href="/header.css"))
+            head.append(E.script(src="/header.js", defer="defer"))
         if language == "ar":
             doc.set("dir", "rtl")
         if image != source_image and image != HOME + "/assets/social-card.png":
@@ -1346,7 +1349,8 @@ if __name__ == "__main__":
     shutil.copytree(args.core / "tests", args.output / "tests")
     for domain, (repo, prefix) in SITES.items():
         site.mount(args.inputs / repo, domain + ".archivebox.io", prefix)
-    shutil.copyfile(HERE / "language.js", args.output / "language.js")
+    for asset in ("language.js", "header.css", "header.js"):
+        shutil.copyfile(HERE / asset, args.output / asset)
     documents(site, args)
     for source, version in ((args.sphinx, "dev"), (args.stable, args.version)):
         if not source:
