@@ -15,6 +15,7 @@ from cmarkgfm import github_flavored_markdown_to_html, Options
 from lxml import html
 from lxml.builder import E
 import deepwiki
+from markdown import REST_API, publish_skill
 
 ROUTES = {
     "home": "/docs/",
@@ -141,7 +142,7 @@ def prepare_guides(wiki):
         ("chromium-install", "setting-up-a-chromium-user-profile", "/guide/cookies-and-sessions/", None),
         ("setting-up-authentication", "set-up-admin-web-ui-permissions", "/guide/team-research/", "Team research"),
         ("setting-up-authentication", "registration-permissions-and-linking", "/guide/team-research/", "Team research"),
-        ("setting-up-authentication", "rest-api", "/reference/rest-api/", None),
+        ("setting-up-authentication", "rest-api", REST_API, None),
     ]:
         if source not in articles or dest in WIKI.values():
             continue
@@ -303,6 +304,12 @@ def documents(site, args):
     wiki = args.wiki
     wiki_date = date(wiki)
     readme = render((args.archivebox / "README.md").read_text())
+    # Read this before splitting the README into sections. Both readers and
+    # the API catalog should be sent to the same public server.
+    demos = {url.rstrip("/") for url in readme.xpath('//a[normalize-space()="Demo"]/@href')}
+    if len(demos) != 1:
+        raise ValueError(f"Expected a single ArchiveBox demo server in README.md, found {demos}")
+    site.demo = demos.pop()
 
     # Keep the examples linked by the wiki with the feature they describe.
     # Taking only the relevant details avoids copying the whole README.
@@ -650,12 +657,23 @@ def documents(site, args):
         path = "/agent/readme/" if repo == "archivebox-chat-bot" else "/tools/" + repo + "/"
         write(path, article, modified, source, repo if repo in ("zfs", "abxpkg") else None, nav=nav)
     for name, file in (("mcp", "archivebox/mcp/README.md"), ("skill", "skills/archivebox/SKILL.md")):
-        text = (args.archivebox / file).read_text()
-        if text.startswith("---"):
-            text = text.split("---", 2)[2]
+        source = args.archivebox / file
+        if name == "skill":
+            # Render the body of the exact bytes published for installation.
+            # Keep original links for verification before the wiki can repair
+            # stale URLs. Human readers should open the corresponding HTML.
+            article = render(publish_skill(source, site.output))
+            for link in article.cssselect("a[href]"):
+                href = link.get("href")
+                if href.startswith(HOME + "/"):
+                    site.skill_links.add(href)
+                    if href.endswith("/index.md"):
+                        link.set("href", href.removesuffix("index.md"))
+        else:
+            article = render(source.read_text())
         write(
             "/agent/" + name + "/",
-            render(text),
+            article,
             site.date,
             "https://github.com/ArchiveBox/ArchiveBox/blob/dev/" + file,
             "ArchiveBox Skill" if name == "skill" else None,
