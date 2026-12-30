@@ -1,5 +1,27 @@
 .abx-nav-toggle { display: none; }
 
+.abx-footer form[role=search] {
+  display: flex;
+  gap: 8px;
+  width: min(100%, 380px);
+  margin-top: 18px;
+  font: 14px/1.4 var(--abx-font-sans);
+}
+.abx-footer form[role=search] :is(input, button) {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #80516a;
+  border-radius: 9px;
+  font: inherit;
+  color: #fff4ed;
+  background: #ffffff0d;
+}
+.abx-footer form[role=search] input { flex: 1; min-width: 0; font-size: 16px; }
+.abx-footer form[role=search] input::placeholder { color: #cebbc9; }
+.abx-footer form[role=search] button { color: #321724; background: #f3b5cb; font-weight: 650; cursor: pointer; }
+.abx-footer form[role=search] button:hover { background: #ffd2e1; }
+.abx-footer form[role=search] :focus-visible { outline: 2px solid #f3b5cb; outline-offset: 2px; }
+
 @media (max-width: 1100px) {
   /* Keep all links available in the original layout until the toggle is wired up. */
   .abx-header:has(.abx-nav-toggle) {

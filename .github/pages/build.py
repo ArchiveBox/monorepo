@@ -27,6 +27,7 @@ from manual import documents, prepare_guides, wiki_url
 from plugins import contributions, plugin_commands, plugin_metadata, plugin_modules, resources, screenshots, render_screenshots, verify_plugin_metadata
 
 HOME = "https://archivebox.io"
+SEARCH = "/docs/dev/search/"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
 HOSTS.update(
     {
@@ -119,16 +120,22 @@ def describe(root, fallback):
     return fallback
 
 
+def search_tool(form, edition):
+    # A single GET form works for keyboard users and WebMCP clients without
+    # loading Sphinx's full search index on every page.
+    form.set("toolname", "search")
+    form.set("toolautosubmit", "")
+    form.set("tooldescription", f"Search the {edition}.")
+    form.find('.//input[@name="q"]').set("toolparamdescription", "Search terms")
+
+
 def sphinx_page(doc, prefix, path):
     title = content(doc.find("head/title"))
     name, _, edition = title.partition(" — ")
     article = doc.cssselect('[itemprop="articleBody"]')[0]
-    # WebMCP can reuse the manual's GET form, including the current edition's search index.
+    # Keep the versioned manuals on their own search indexes.
     for form in doc.xpath('//form[@id="rtd-search-form"]'):
-        form.set("toolname", "search")
-        form.set("toolautosubmit", "")
-        form.set("tooldescription", f"Search the {edition}.")
-        form.find('.//input[@name="q"]').set("toolparamdescription", "Search terms")
+        search_tool(form, edition)
     links = E.nav({"aria-label": "Documentation"})
     for slug, label in (("search", "Search"), ("genindex", "Index"), ("py-modindex", "Python Module Index")):
         if len(links):
@@ -174,8 +181,9 @@ def language_path(language, path):
 
 
 class Site:
-    def __init__(self, core, inputs, output, date, plugin_root):
+    def __init__(self, core, inputs, output, date, plugin_root, sphinx):
         self.output = output
+        self.sphinx = sphinx
         self.date = date
         self.pages = {}
         self.markdown_paths = {}
@@ -575,6 +583,18 @@ class Site:
             {"class": "abx-markdown"},
         ))
         head.append(E.link(rel="describedby", href=HOME + "/llms.txt"))
+        head.append(E.link(rel="ai-catalog", href=HOME + "/.well-known/ai-catalog.json"))
+        head.append(E.link(rel="api-catalog", href=HOME + "/.well-known/api-catalog"))
+        if self.sphinx and not doc.xpath('//form[@toolname="search"]'):
+            head.append(E.link(rel="search", type="application/opensearchdescription+xml", title="ArchiveBox", href="/opensearch.xml"))
+            for tagline in footer.cssselect(".abx-footer-intro .abx-tagline"):
+                form = E.form(
+                    E.input({"aria-label": "Search documentation"}, type="search", name="q", placeholder="Search docs", required=""),
+                    E.button("Search", type="submit"),
+                    role="search", method="get", action=SEARCH, lang="en", dir="ltr",
+                )
+                search_tool(form, "ArchiveBox documentation in English")
+                tagline.addnext(form)
         locales = self.languages.get(path, [])
         if len(locales) > 1:
             for code in [*locales, "x-default"]:
@@ -1139,6 +1159,9 @@ class Site:
             footer = doc.cssselect("footer .abx-markdown a")
             if len(footer) != 1 or footer[0].get("href") != markdown or content(footer[0]) != markdown:
                 raise ValueError("Incorrect Markdown footer on " + path)
+            if self.sphinx and self.markdown_paths[path] == "/":
+                if doc.xpath('//form[@toolname="search" and @toolautosubmit]/@action') != [SEARCH] or SEARCH not in self.pages:
+                    raise ValueError("Missing documentation search on " + path)
             ids[path] = set(doc.xpath("//@id | //a/@name", smart_strings=False))
             if path.startswith("/plugins/"):
                 verify_plugin_metadata(doc, HOME + path, page)
@@ -1289,7 +1312,16 @@ class Site:
         # Keep crawling open and express search and retrieval separately from training.
         (self.output / "robots.txt").write_text(
             f"User-agent: *\nAllow: /\nContent-Signal: search=yes, ai-input=yes\n\nSitemap: {HOME}/sitemap.xml\n"
+            f"Agentmap: {HOME}/.well-known/ai-catalog.json\n"
         )
+        if self.sphinx:
+            search = ET.Element("OpenSearchDescription", xmlns="http://a9.com/-/spec/opensearch/1.1/")
+            ET.SubElement(search, "ShortName").text = "ArchiveBox"
+            ET.SubElement(search, "Description").text = "Search the ArchiveBox documentation in English."
+            ET.SubElement(search, "Url", type="text/html", template=HOME + SEARCH + "?q={searchTerms}")
+            ET.SubElement(search, "Language").text = "en"
+            ET.indent(search)
+            ET.ElementTree(search).write(self.output / "opensearch.xml", encoding="utf-8", xml_declaration=True)
 
         # Pages is a static host. Alias files contain only navigation, never
         # article text, and preserve the original query and fragment.
@@ -1374,7 +1406,7 @@ if __name__ == "__main__":
     parser.add_argument("--version", default="v0.9.77")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    site = Site(args.core, args.inputs, args.output, revision_date(args.archivebox), args.plugins)
+    site = Site(args.core, args.inputs, args.output, revision_date(args.archivebox), args.plugins, args.sphinx)
     site.articles, site.moved, site.redirects, site.aliases = prepare_guides(args.wiki)
     site.redirects["/"] = README_LINKS.copy()
     site.version = args.version
@@ -1407,5 +1439,5 @@ if __name__ == "__main__":
             path = prefix + relative.removesuffix("index.html")
             title, description = sphinx_page(doc, prefix, path)
             site.write(doc, path, HOME + prefix + relative, publish_date, article=True, title=title, description=description)
-    publish_skill(args.archivebox / "skills/archivebox/SKILL.md", args.output)
+    publish_skill(args.archivebox / "skills/archivebox/SKILL.md", args.output, HOME)
     site.finish()

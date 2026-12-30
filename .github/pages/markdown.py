@@ -10,7 +10,7 @@ from lxml import html
 import yaml
 
 
-def publish_skill(source, output):
+def publish_skill(source, output, home):
     # The rendered manual omits YAML front matter. Discovery clients need the
     # original installable skill and a digest of exactly the bytes they fetch.
     data = source.read_bytes()
@@ -29,6 +29,45 @@ def publish_skill(source, output):
         }],
     }
     (path.parent.parent / "index.json").write_text(json.dumps(index, indent=2) + "\n")
+
+    # Both discovery formats must resolve to the very same installable skill.
+    # The MCP server runs locally, so it has no public remote to advertise.
+    skill = index["skills"][0]
+    domain = urlsplit(home).hostname
+    catalog = {
+        "specVersion": "0.9",
+        "host": {
+            "displayName": "ArchiveBox",
+            "identifier": domain,
+            "documentationUrl": home + "/docs/",
+            "logoUrl": home + "/assets/icon.png",
+        },
+        "entries": [{
+            "identifier": f"urn:air:{domain}:{skill['name']}:skill",
+            "displayName": "ArchiveBox",
+            "description": skill["description"],
+            "type": "application/agent-skills+md",
+            "url": home + skill["url"],
+            "representativeQueries": [
+                "How do I import my bookmarks into ArchiveBox?",
+                "How do I schedule recurring crawls with ArchiveBox?",
+            ],
+        }],
+    }
+    (output / ".well-known/ai-catalog.json").write_text(json.dumps(catalog, indent=2) + "\n")
+
+    # RFC 9727 anchors identify the deployed API. Only the demo serves a live
+    # OpenAPI document. The main domain hosts the self-hosting instructions.
+    api = "https://demo.archivebox.io/api/v1/"
+    catalog = {"linkset": [{
+        "anchor": api,
+        "service-desc": [{"href": api + "openapi.json", "type": "application/json"}],
+        "service-doc": [
+            {"href": api + "docs", "type": "text/html"},
+            {"href": home + "/reference/rest-api/index.md", "type": "text/markdown"},
+        ],
+    }]}
+    (output / ".well-known/api-catalog").write_text(json.dumps(catalog, indent=2) + "\n")
 
 
 def render(doc, home, path, pages):
@@ -118,5 +157,7 @@ def publish_markdown(output, pages, aliases, home):
                 index.write(f"- [{title}]({home}{path}index.md)\n")
             if prefix == "/agent/":
                 index.write(f"- [SKILL.md]({home}/.well-known/agent-skills/archivebox/SKILL.md)\n")
+                index.write(f"- [AI Catalog]({home}/.well-known/ai-catalog.json)\n")
+                index.write(f"- [API Catalog]({home}/.well-known/api-catalog)\n")
             index.write("\n")
         index.write(f"- [llms-full.txt]({home}/llms-full.txt)\n")
