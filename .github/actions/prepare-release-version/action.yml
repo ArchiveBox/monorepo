@@ -2,6 +2,9 @@ name: Prepare release version
 description: Atomically reserve the source version or bump to the next free version
 
 inputs:
+  plan-only:
+    description: Report the planned version action without changing Git refs
+    default: "false"
   package:
     description: Python distribution name on PyPI
     required: true
@@ -18,7 +21,7 @@ inputs:
 
 outputs:
   action:
-    description: ready, reserved, bumped, unchanged, or stale
+    description: ready, reserved, bumped, unchanged, or stale (reserve and bump before applying)
     value: ${{ steps.apply.outputs.action }}
   version:
     description: Version owned by the prepared commit
@@ -48,12 +51,18 @@ runs:
       shell: bash
       env:
         RELEASE_BRANCH: ${{ inputs.branch }}
+        PLAN_ONLY: ${{ inputs.plan-only }}
         ACTION: ${{ steps.plan.outputs.action }}
         VERSION: ${{ steps.plan.outputs.version }}
         CANDIDATE_TAG: ${{ steps.plan.outputs.candidate_tag }}
       run: |
         set -Eeuo pipefail
-        if [[ "$ACTION" == ready || "$ACTION" == stale || "$ACTION" == unchanged ]]; then
+        # CI and release-candidate start on the same push. CI needs to know
+        # which SHA will be tested, but only the release job may write tags.
+        if [[ "$PLAN_ONLY" == true ]]; then
+          echo "Release plan for $GITHUB_REPOSITORY at $GITHUB_SHA: $ACTION $VERSION (read-only)"
+        fi
+        if [[ "$PLAN_ONLY" == true || "$ACTION" == ready || "$ACTION" == stale || "$ACTION" == unchanged ]]; then
           echo "action=$ACTION" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           exit 0
