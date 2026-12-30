@@ -70,12 +70,12 @@ BROWSERS = {
 # Only navigation labels are new. Each product's translated source supplies
 # the body, setup instructions and headings, regardless of section order.
 LABELS = {
-    "en": "Features|Use cases|Configuration|Inputs and outputs|Layout & security|Background|Guides|Reference|Apps|Tools|Comparison to Other Projects|Documentation|Community|Privacy|Support|Source code",
-    "es": "Funciones|Casos de uso|Configuración|Entradas y salidas|Estructura y seguridad|Contexto|Guías|Referencia|Aplicaciones|Herramientas|Comparación con otros proyectos|Documentación|Comunidad|Privacidad|Soporte|Código fuente",
-    "fr": "Fonctionnalités|Cas d’utilisation|Configuration|Entrées et sorties|Structure et sécurité|Contexte|Guides|Référence|Applications|Outils|Comparaison avec d’autres projets|Documentation|Communauté|Confidentialité|Assistance|Code source",
-    "zh": "功能|使用场景|配置|输入和输出|布局与安全|背景|指南|参考|应用|工具|与其他项目比较|文档|社区|隐私|支持|源代码",
-    "ru": "Возможности|Сценарии использования|Настройка|Входные и выходные данные|Структура и безопасность|История|Руководства|Справочник|Приложения|Инструменты|Сравнение с другими проектами|Документация|Сообщество|Конфиденциальность|Поддержка|Исходный код",
-    "ar": "الميزات|حالات الاستخدام|الإعدادات|المدخلات والمخرجات|البنية والأمان|الخلفية|الأدلة|المرجع|التطبيقات|الأدوات|المقارنة بمشاريع أخرى|الوثائق|المجتمع|الخصوصية|الدعم|الشفرة المصدرية",
+    "en": "Features|Use cases|Configuration|Inputs and outputs|Layout & security|Background|Guides|Reference|Apps|Tools|Comparison to Other Projects|Documentation|Community|Privacy|Support|Source code|Give these docs to your AI Agents:",
+    "es": "Funciones|Casos de uso|Configuración|Entradas y salidas|Estructura y seguridad|Contexto|Guías|Referencia|Aplicaciones|Herramientas|Comparación con otros proyectos|Documentación|Comunidad|Privacidad|Soporte|Código fuente|Comparte esta documentación con tus agentes de IA:",
+    "fr": "Fonctionnalités|Cas d’utilisation|Configuration|Entrées et sorties|Structure et sécurité|Contexte|Guides|Référence|Applications|Outils|Comparaison avec d’autres projets|Documentation|Communauté|Confidentialité|Assistance|Code source|Partagez cette documentation avec vos agents IA :",
+    "zh": "功能|使用场景|配置|输入和输出|布局与安全|背景|指南|参考|应用|工具|与其他项目比较|文档|社区|隐私|支持|源代码|将此文档分享给你的 AI 智能体：",
+    "ru": "Возможности|Сценарии использования|Настройка|Входные и выходные данные|Структура и безопасность|История|Руководства|Справочник|Приложения|Инструменты|Сравнение с другими проектами|Документация|Сообщество|Конфиденциальность|Поддержка|Исходный код|Передайте эту документацию своим ИИ-агентам:",
+    "ar": "الميزات|حالات الاستخدام|الإعدادات|المدخلات والمخرجات|البنية والأمان|الخلفية|الأدلة|المرجع|التطبيقات|الأدوات|المقارنة بمشاريع أخرى|الوثائق|المجتمع|الخصوصية|الدعم|الشفرة المصدرية|شارك هذه الوثائق مع وكلاء الذكاء الاصطناعي لديك:",
 }
 LABELS = {lang: dict(zip(LABELS["en"].split("|"), labels.split("|"), strict=True)) for lang, labels in LABELS.items()}
 
@@ -178,6 +178,7 @@ class Site:
         self.output = output
         self.date = date
         self.pages = {}
+        self.markdown_paths = {}
         self.anchors = {}
         self.wiki_refs = {}
         self.keys = {}
@@ -485,6 +486,15 @@ class Site:
             .abx-footer-local :is(.footer-link-item,.footer-link-icon,.footer-meta,code){border-color:#67505e99}
             .abx-footer-local code{color:#e4d8e3;background:#ffffff0d}
             .footer-link-copy{overflow-wrap:anywhere}
+            footer .abx-markdown{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;
+                gap:4px 8px;margin-top:20px;text-align:center;font-size:13px;line-height:1.6;color:#535965}
+            .abx-footer .abx-markdown{color:#cebbc9}
+            footer .abx-markdown a{min-width:0;color:inherit;text-decoration:underline;text-underline-offset:3px}
+            footer .abx-markdown code{font:12px/1.6 monospace;white-space:normal;overflow-wrap:anywhere;
+                background:none;padding:0;border:0;color:inherit}
+            /* Preserve the full demo viewport and place the link below it. */
+            body:has(>main.device){height:auto;overflow-y:auto;grid-template-rows:100dvh auto}
+            main.device~footer{min-width:0;padding:0 16px 20px}
         """)
         )
         if path in ("/", "/agent/", "/install/"):
@@ -543,7 +553,27 @@ class Site:
         title_node = E.title(title)
         head.append(title_node)
         head.append(E.link(rel="canonical", href=canonical))
-        head.append(E.link(rel="alternate", type="text/markdown", href=canonical + "index.md"))
+        # Keep the original English page for agents even when the browser
+        # selects a translated HTML page based on the reader's locale.
+        self.markdown_paths[dest] = path
+        markdown = HOME + path + "index.md"
+        head.append(E.link(rel="alternate", type="text/markdown", href=markdown))
+        # Text extractors can discard the head and even the anchor destination.
+        # Keep the full URL in the body, outside the article exported as Markdown.
+        footer = doc.find(".//footer")
+        if footer is None:
+            footer = E.footer()
+            doc.find("body").append(footer)
+        # Wrap between path segments on phones without inserting spaces into copied URLs.
+        code = E.code(HOME + "/", dir="ltr")
+        for part in re.findall(r"[^/]+/?", path + "index.md"):
+            code.append(E.wbr())
+            code[-1].tail = part
+        footer.append(E.small(
+            LABELS[language]["Give these docs to your AI Agents:"],
+            E.a(code, href=markdown, type="text/markdown"),
+            {"class": "abx-markdown"},
+        ))
         head.append(E.link(rel="describedby", href=HOME + "/llms.txt"))
         locales = self.languages.get(path, [])
         if len(locales) > 1:
@@ -1103,8 +1133,12 @@ class Site:
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
             page = verify_metadata(doc, HOME + path)
-            if doc.xpath('//link[@rel="alternate" and @type="text/markdown"]/@href') != [HOME + path + "index.md"]:
+            markdown = HOME + self.markdown_paths[path] + "index.md"
+            if doc.xpath('//link[@rel="alternate" and @type="text/markdown"]/@href') != [markdown]:
                 raise ValueError("Incorrect Markdown URL for " + path)
+            footer = doc.cssselect("footer .abx-markdown a")
+            if len(footer) != 1 or footer[0].get("href") != markdown or content(footer[0]) != markdown:
+                raise ValueError("Incorrect Markdown footer on " + path)
             ids[path] = set(doc.xpath("//@id | //a/@name", smart_strings=False))
             if path.startswith("/plugins/"):
                 verify_plugin_metadata(doc, HOME + path, page)
@@ -1324,7 +1358,7 @@ class Site:
                 lang,
             )
         self.resolve_wiki_links()
-        publish_markdown(self.output, self.pages, aliases, HOME)
+        publish_markdown(self.output, self.markdown_paths, aliases, HOME)
         self.verify()
         print(f"Built {len(self.pages)} pages, {len(self.plugins)} plugins, {len(self.platforms)} chat platforms")
 

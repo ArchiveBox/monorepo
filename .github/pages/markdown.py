@@ -36,7 +36,7 @@ def render(doc, home, path, pages):
     # alone doesn't describe the page users actually see at this URL.
     articles = doc.cssselect('main.manual > article, [itemprop="articleBody"]')
     body = articles[0] if articles else doc.find(".//main")
-    for node in body.cssselect("script, style, svg, button, form, .headerlink, .breadcrumbs, .abx-marquee, .loading, img[alt=''][height]"):
+    for node in body.cssselect("script, style, svg, button, form, .abx-markdown, .headerlink, .breadcrumbs, .abx-marquee, .loading, img[alt=''][height]"):
         node.drop_tree()
     for node in body.cssselect("h1 .hero-subline"):
         node.text = " " + node.text
@@ -67,7 +67,7 @@ def render(doc, home, path, pages):
         # Only HTML guarantees the original fragment IDs, especially Sphinx
         # symbols. Other internal links can go straight to static Markdown.
         if url.hostname == urlsplit(home).hostname and not url.fragment and not url.query and url.path in pages:
-            link.set("href", home + url.path + "index.md")
+            link.set("href", home + pages[url.path] + "index.md")
     options = ConversionOptions(base_url=home + path, extract_metadata=False, inline_data_media=InlineDataMedia.ALT_TEXT_ONLY)
     text = convert(html.tostring(body, encoding="unicode"), options).content.strip()
     # Interactive search and demo pages only have a heading before JS runs.
@@ -83,6 +83,11 @@ def publish_markdown(output, pages, aliases, home):
     titles = {}
     with (output / "llms-full.txt").open("w") as full:
         for path in sorted(pages):
+            # Direct requests for translated .md paths also get the English
+            # content. Copy it after rendering so order never matters.
+            if path != pages[path]:
+                aliases[path] = pages[path]
+                continue
             directory = output / path.lstrip("/")
             doc = html.document_fromstring((directory / "index.html").read_text(), parser=html.HTMLParser(huge_tree=True))
             text = render(doc, home, path, pages)
@@ -91,8 +96,6 @@ def publish_markdown(output, pages, aliases, home):
             (directory / "index.md").write_text(text)
             if path != "/":
                 directory.with_name(directory.name + ".md").write_text(text)
-            if doc.get("lang") != "en":
-                continue
             titles[path] = " ".join(doc.find("head/title").text.split()).removesuffix(" · ArchiveBox")
             # Keep different releases and translations out of the same context.
             if path == "/docs/" or not path.startswith("/docs/"):
@@ -100,7 +103,7 @@ def publish_markdown(output, pages, aliases, home):
 
     # A Markdown client won't execute a JavaScript bookmark redirect.
     for old, target in aliases.items():
-        source = output / target.lstrip("/") / "index.md"
+        source = output / pages[target].lstrip("/") / "index.md"
         if old.endswith("/"):
             shutil.copyfile(source, output / old.lstrip("/") / "index.md")
         shutil.copyfile(source, output / (old.strip("/") + ".md"))
