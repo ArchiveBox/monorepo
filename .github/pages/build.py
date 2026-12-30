@@ -982,38 +982,36 @@ class Site:
             for old, destination in routes.items():
                 page, _, fragment = destination.partition("#")
                 links[page, fragment] = source + "#" + old
-        # An old URL can still resolve successfully while sending readers to
-        # the wrong section. Check the rendered wiki navigation independently
-        # of the fragment redirects that keep old bookmarks working.
+        # Compare against this build's wiki, including renamed sections and
+        # external links. A valid old bookmark can still lead to the wrong page.
         quickstart = parse(self.output / "guide/quickstart/index.html")
-        for link in quickstart.cssselect("aside a[href]"):
-            if content(link) != "Changelog" and link.get("href") not in self.pages:
-                raise ValueError("Expected a direct sidebar page for " + content(link))
-        for label, destination in {
-            "Supported Sources": "/reference/input-sources/",
-            "Supported Outputs": "/reference/output-types/",
-            "UI Screenshots": "/screenshots/",
-            "Disk Layout": "/reference/data-layout/",
-            "Sharing and Permissions": "/reference/sharing-and-permissions/",
-            "ArchiveBox Query Language": "/reference/archivebox-query-language/",
-            "ArchiveBox Plugin Specification": "/reference/archivebox-plugin-specification/",
-            "Ingress, HTTPS and DNS": "/reference/ingress-https-and-dns/",
-            "REST API": "/reference/rest-api/",
-            "Webhooks": "/reference/webhooks/",
-            "Command Line": "/reference/cli/",
-            "Browser Extension": "/apps/Extension/",
-            "Web UI": "/reference/web-ui/",
-            "Python API": "/reference/python-api/",
-            "REPL": "/reference/python-shell/",
-            "SQL API": "/reference/sql-shell/",
-            "Cookies & Sessions Setup": "/guide/cookies-and-sessions/",
-            "Dependencies": "/reference/dependencies/",
-            "Developer Documentation": "/guide/development/",
-            "Web Archiving Community": "/community/",
-            "Archiving URLs via Chat Bot": "/agent/chat-bots/",
-        }.items():
-            if quickstart.xpath("//aside//a[normalize-space(.)=$label]/@href", label=label) != [destination]:
-                raise ValueError(f"Expected {label} to link to {destination}")
+        # Check moved sections against their intended pages independently of
+        # the redirect table, which also contains legacy fragment aliases.
+        routes = {
+            "/guide/quickstart/#2-get-your-list-of-urls-to-archive": "/reference/input-sources/",
+            "/reference/usage/#cli-usage": "/reference/cli/",
+            "/reference/usage/#browser-extension-usage": "/apps/Extension/",
+            "/reference/usage/#ui-usage": "/reference/web-ui/",
+            "/reference/usage/#python-shell-usage": "/reference/python-shell/",
+            "/reference/usage/#sql-shell-usage": "/reference/sql-shell/",
+            "/guide/chromium-install/#setting-up-a-chromium-user-profile": "/guide/cookies-and-sessions/",
+        }
+        aside = quickstart.cssselect("main.manual aside")[0]
+        for source, rendered in zip(self.sidebar.cssselect("h2,h3,a[href]"), aside.cssselect("h2,h3,a[href]"), strict=True):
+            if (source.tag, content(source)) != (rendered.tag, content(rendered)):
+                raise ValueError(f"Sidebar differs from _Sidebar.md at {content(source)}")
+            if source.tag != "a":
+                continue
+            target = self.link(source.get("href"), HOME + "/", "en", {"manual"})
+            page, _, fragment = target.partition("#")
+            moved = self.redirects.get(page, {}).get(unquote(fragment).lower())
+            expected = routes.get(target, moved.partition("#")[0] if moved else target)
+            href = rendered.get("href")
+            if href != expected:
+                raise ValueError(f"Expected {content(source)} to link to {expected}, got {href}")
+            url = urlsplit(href)
+            if not url.hostname and url.path not in self.pages:
+                raise ValueError(f"Expected a direct sidebar page for {content(source)}: {href}")
         if "/guide/screenshots/" in self.pages or quickstart.xpath('//article//a[contains(@href,"pinboard.in/export")]'):
             raise ValueError("Duplicate screenshots guide or export instructions")
         for (target, fragment), source in links.items():

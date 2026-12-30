@@ -303,22 +303,23 @@ def documents(site, args):
         shutil.copytree(wiki / folder, site.output / "docs" / folder)
     sidebar = render((wiki / "_Sidebar.md").read_text().split("\n---")[0])
     sidebar.tag = "aside"
-    for h in sidebar.cssselect("h1"):
-        h.tag = "h2"
-    # These wiki links lead to a PR, a module index and a repository home.
-    # The website has the actual instructions available locally.
-    for link in sidebar.cssselect("a[href]"):
-        destination = {
-            "Webhooks": "/reference/webhooks/",
-            "Python API": "/reference/python-api/",
-            "Archiving URLs via Chat Bot": WIKI["integrating-with-slack"],
-        }.get(link.text_content())
-        if destination:
-            link.set("href", destination)
+    for heading in sidebar.cssselect("h1, h2"):
+        heading.tag = "h2" if heading.tag == "h1" else "h3"
     # The site header already displays the logo. Keep the wiki's home link.
     home = sidebar.cssselect("a img")[0].getparent()
     home.remove(home[0])
     home.text = "📖 Documentation"
+    # Link to the local instructions by source URL so wiki editors can
+    # rename links without changing where they lead.
+    for link in sidebar.cssselect("a[href]"):
+        destination = {
+            "https://github.com/ArchiveBox/ArchiveBox/pull/1418": "/reference/webhooks/",
+            HOME + "/docs/dev/apidocs/": "/reference/python-api/",
+            "https://github.com/ArchiveBox/archivebox-chat-bot": WIKI["integrating-with-slack"],
+        }.get(link.get("href"))
+        if destination:
+            link.set("href", destination)
+    site.sidebar = sidebar
 
     def write(path, article, modified, source, title=None, description=None, nav=None):
         doc = deepcopy(shell)
