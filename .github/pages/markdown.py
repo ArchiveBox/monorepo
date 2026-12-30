@@ -40,8 +40,21 @@ def render(doc, home, path, pages):
         node.drop_tree()
     for node in body.cssselect("h1 .hero-subline"):
         node.text = " " + node.text
-    for code in body.xpath(".//pre[@lang]/code"):
-        code.set("class", "language-" + code.getparent().get("lang"))
+    # The gallery and catalog headings live in the header or navigation,
+    # both of which are omitted when extracting the article.
+    heading = doc.find(".//h1")
+    if body.find(".//h1") is None or heading.xpath("ancestor::nav"):
+        body.insert(0, heading)
+    # Normalize the wiki, diagram and Sphinx language hints before conversion.
+    for pre in body.iter("pre"):
+        language = pre.get("lang")
+        if "mermaid" in pre.classes:
+            language = "mermaid"
+        elif "highlight" in pre.getparent().classes:
+            wrapper = pre.getparent().getparent()
+            language = next((c.removeprefix("highlight-") for c in wrapper.classes if c.startswith("highlight-")), None)
+        if language:
+            pre.set("class", "language-" + language)
     for badge in body.cssselect('img[src^="https://img.shields.io/"]'):
         # Badge URLs can include entire embedded icons. Preserve the link label.
         badge.tag = "span"
