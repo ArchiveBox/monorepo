@@ -109,6 +109,10 @@ def describe(root, fallback):
         if node.xpath("ancestor::details | ancestor::*[contains(@class,'admonition')]"):
             continue
         text = content(node)
+        # A section label or call to action can be longer than the intro in
+        # some translations. Only use the paragraph that describes the topic.
+        if "eyebrow" in node.get("class", "").split() or (len(node) == 1 and node[0].tag == "a" and content(node[0]) == text):
+            continue
         if len(text) > 35:
             return text
     return fallback
@@ -352,6 +356,7 @@ class Site:
         description = description or meta(doc, "description") or describe(doc.find("body"), title)
         image = image or meta(doc, "og:image") or "/assets/social-card.png"
         image = urljoin(HOME, self.link(image, source, language, set()))
+        source_image = image
         image, width, height, mime = social_image(self.output, HOME, image)
         if path.startswith("/live/") and path != "/live/":
             # The demo canvas fills the viewport. Give assistive technology
@@ -518,6 +523,9 @@ class Site:
         doc.set("lang", language)
         if language == "ar":
             doc.set("dir", "rtl")
+        if image != source_image and image != HOME + "/assets/social-card.png":
+            for img in doc.xpath('//img[@src=$src]', src=urlsplit(source_image).path):
+                img.set("src", urlsplit(image).path)
         captions = doc.xpath('//img[@src=$src and @alt!=""]/@alt', src=urlsplit(image).path)
         image_alt = captions[0] if captions else title
         if image == HOME + "/plugins/assets/social-card.png":

@@ -1,7 +1,9 @@
 """Page descriptions and contextual links for the assembled ArchiveBox site."""
 
+from filecmp import cmp
 import json
 import re
+import shutil
 from urllib.parse import unquote, urlsplit
 
 from lxml.builder import E
@@ -103,6 +105,14 @@ def social_image(output, home, image):
         if url.startswith(home + "/") and asset.is_file() and asset.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
             with Image.open(asset) as photo:
                 if min(photo.size) >= 200:
+                    # Pages infers Content-Type from the suffix. A JPEG uploaded
+                    # as PNG needs a correctly served URL for strict preview clients.
+                    if Image.registered_extensions().get(asset.suffix.lower()) != photo.format:
+                        corrected = asset.with_suffix("." + photo.format.lower())
+                        if corrected.exists() and not cmp(asset, corrected, shallow=False):
+                            raise ValueError(f"Conflicting image paths for {url}")
+                        shutil.copyfile(asset, corrected)
+                        url = home + "/" + corrected.relative_to(output).as_posix()
                     return url, str(photo.width), str(photo.height), photo.get_format_mimetype()
     raise ValueError("Missing ArchiveBox social card")
 
