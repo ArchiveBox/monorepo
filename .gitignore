@@ -43,8 +43,8 @@ evals/site/data.json.tmp
 /electron-archivebox/
 /ios-archivebox/
 /archivebox-browser-extension/
-/docker-archivebox/
-/account-checker/
+/production-archivebox/
+/browser-session-autohealer/
 /archivebox-proxy/
 /docs/
 /archivebox-wiki/

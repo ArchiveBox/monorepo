@@ -20,7 +20,7 @@ Before starting, read and follow the full `AGENTS.md` in the workspace root.
 
 - Use [archivebox](https://github.com/ArchiveBox/ArchiveBox/blob/dev/skills/archivebox/SKILL.md) for Django, admin and API endpoints, [abx-dl](https://github.com/ArchiveBox/abx-dl/blob/main/skills/abx-dl/SKILL.md) for hook execution in `abx_dl.orchestrator`, [abx-plugins](https://github.com/ArchiveBox/abx-plugins/blob/main/skills/abx-plugins/SKILL.md) for hooks, Chrome and previews, [abxpkg](https://github.com/ArchiveBox/abxpkg/blob/main/skills/abxpkg/SKILL.md) for binaries and [abxbus](https://github.com/ArchiveBox/abxbus/blob/main/skills/abxbus/SKILL.md) for events.
 - Android: `android-archivebox` (Gradle). Desktop cross-platform: `electron-archivebox` (npm/Electron). Apple clients and macOS server: existing `../ios-archivebox` (Swift/Xcode and `ServerApp`). Browser integration: existing `../archivebox-browser-extension` (pnpm/WXT).
-- Packaging: `debian-archivebox`, `homebrew-archivebox`, `docker-archivebox`. See the workspace guide for publishing `docs/` to both remotes.
+- Packaging: `debian-archivebox`, `homebrew-archivebox`, `production-archivebox`. See the workspace guide for publishing `docs/` to both remotes.
 - Consult each project’s development guide for build and test commands.
 
 ## Keep source and runtime data separate

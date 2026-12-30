@@ -56,8 +56,8 @@ Before changing ugNAS CI provisioning or runner routing, read [.github/runner-de
 - `electron-archivebox`: Electron desktop client and Docker server controls.
 - `../ios-archivebox`: Apple client, extensions, and `ServerApp` macOS server companion.
 - `../archivebox-browser-extension`: WXT extension and persona/browser-state sync.
-- `docker-archivebox`: Docker Compose and Kubernetes configuration.
-- `account-checker`: account access monitoring and recovery alongside shared browser personas; currently architecture and prototype planning.
+- `production-archivebox`: Docker Compose deployments for single servers and clusters, shared ArchiveBox Hub services and a Kubernetes example.
+- `browser-session-autohealer`: Browser Session Autohealer (alpha) monitors and restores browser sessions.
 - `docs`: one documentation/wiki checkout, with `origin` (ArchiveBox/docs) and `wiki` (ArchiveBox/ArchiveBox.wiki) remotes. Local branch: `main`; both remote publication branches: `master`. Fetch/merge both before editing; plain `git push` is configured to publish to both. Verify equal remote SHAs after every push. See README synchronization setup.
 - Root `evals`, `bin`, and `skills`: maintained workspace tooling; `old`: historical notes and experiments.
 
