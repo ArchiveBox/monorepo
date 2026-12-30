@@ -109,9 +109,17 @@ runs:
         # same link checks on this checkout while Chromium verifies the site.
         if [[ ! -f _sources/dev/index.html ]]; then
           revision="$(git rev-parse HEAD)"
-          GITHUB_SHA="$revision" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -j auto -q -W -b dirhtml docs _sources/dev
-          uv run --no-project --python 3.12 python docs/check_links.py _sources/dev
-          jq -n --arg revision "$revision" --arg generatedAt "$(date -u +%FT%TZ)" '{revision: $revision, generatedAt: $generatedAt}' > _sources/dev/build.json
+          # Build separately so a partial Sphinx tree cannot contaminate
+          # the checked manual. Guides and reference pages use today's wiki
+          # directly even when the separate Documentation build fails.
+          if GITHUB_SHA="$revision" uv run --no-project --python 3.12 --with-requirements docs/requirements.txt sphinx-build -j auto -q -W -b dirhtml docs _sources/candidate &&
+             uv run --no-project --python 3.12 python docs/check_links.py _sources/candidate; then
+            mv _sources/candidate _sources/dev
+            jq -n --arg revision "$revision" --arg generatedAt "$(date -u +%FT%TZ)" '{revision: $revision, generatedAt: $generatedAt}' > _sources/dev/build.json
+          else
+            echo "::warning::Sphinx checks failed. Keeping the last checked /docs/dev/ manual."
+            GH_TOKEN="${{ github.token }}" uv run --no-project python "$GITHUB_ACTION_PATH/manuals.py" _sources/dev --previous
+          fi
         fi
         uv run --no-project python "$GITHUB_ACTION_PATH/sources.py" _sources/sites _sources/files
         uv run "$GITHUB_ACTION_PATH/build.py" "$CORE" _sources/sites . docs _sources/abxbus "$OUTPUT" \

@@ -119,6 +119,8 @@ class Site:
         self.output = output
         self.date = date
         self.pages = {}
+        self.anchors = {}
+        self.wiki_refs = {}
         self.keys = {}
         self.plugin_root = plugin_root
         self.plugin_revision = json.loads((inputs / "abx-plugins/build.json").read_text())["revision"]
@@ -270,6 +272,18 @@ class Site:
             path = language_path(lang, path)
         return url._replace(scheme="", netloc="", path=path).geturl()
 
+    def anchor(self, el, target, dest):
+        # The wiki links many option names to a single plugin. Link to
+        # the actual row only when the plugin owns that option.
+        if target.startswith("/plugins/"):
+            option = content(el)
+            if target.removeprefix("/plugins/").rstrip("/") in self.keys.get(option, ()):
+                return target + "#" + option
+        page, _, fragment = target.partition("#")
+        if fragment and (route := self.redirects.get(page or dest, {}).get(unquote(fragment).lower())):
+            return route.partition("#")[0] if el.xpath("ancestor::aside") else route
+        return target
+
     def write(self, doc, path, source, date, *, title=None, description=None, image=None, language="en", article=False):
         dest = language_path(language, path)
         if dest in self.pages:
@@ -277,31 +291,6 @@ class Site:
         self.pages[dest] = date[:10]
         canonical = HOME + dest
         head = doc.find("head")
-        if routes := self.redirects.get(dest):
-            # Browsers never send fragments in HTTP requests. Handle direct
-            # bookmarks and edits to the hash without adding a Back-button loop.
-            head.insert(
-                0,
-                E.script(
-                    """
-            (() => {
-                const moved = new Map(Object.entries(%s));
-                function follow() {
-                    let key;
-                    try { key = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-                    const target = moved.get(key.toLowerCase());
-                    if (!target) return;
-                    const url = new URL(target, location.origin);
-                    url.search = location.search;
-                    location.replace(url);
-                }
-                addEventListener("hashchange", follow);
-                follow();
-            })();
-            """
-                    % json.dumps(routes).replace("<", r"\u003c")
-                ),
-            )
         if not title:
             title = content(head.find("title"))
         # The wiki reuses the homepage shell, including its original metadata.
@@ -373,18 +362,8 @@ class Site:
                     el.set(key, "/site-base/" + raw.split("/site-base/")[-1])
                 else:
                     target = self.link(raw, source, language, ids)
-                    # The wiki points many different option names at a single
-                    # catalog fragment. Link to the row when the plugin owns it.
-                    if el.tag == "a" and key == "href" and target.startswith("/plugins/"):
-                        option = content(el)
-                        if target.removeprefix("/plugins/").rstrip("/") in self.keys.get(option, ()):
-                            target += "#" + option
-                    if key == "href" and el.tag == "a" and "#" in target:
-                        page, _, fragment = target.partition("#")
-                        if route := self.redirects.get(page or dest, {}).get(unquote(fragment).lower()):
-                            target = route
-                            if el.xpath("ancestor::aside") or content(el) in ("Supported Sources", "Disk Layout", "REST API"):
-                                target = route.partition("#")[0]
+                    if el.tag == "a" and key == "href":
+                        target = self.anchor(el, target, dest)
                     if el.tag == "a" and not len(el) and el.text == raw and target.startswith("/"):
                         el.text = HOME + target
                     if key == "href" and target == dest and el.xpath("ancestor::aside"):
@@ -542,6 +521,49 @@ class Site:
                 type="application/ld+json",
             )
         )
+        # Wiki links can point forward to pages, Sphinx files or headings
+        # that have not been rendered yet. Collect only authored references
+        # and inbound documentation links, never template or bundle assets.
+        self.anchors[dest] = set(doc.xpath("//@id | //a/@name", smart_strings=False))
+        # Plain strings avoid keeping every lxml tree alive until publication.
+        refs = {
+            href
+            for href in doc.xpath("//a/@href", smart_strings=False)
+            if href.startswith(("/guide/", "/reference/", "/community/", "/compare/", "/agent/chat-bots/", "/docs/"))
+        }
+        if "manual" in ids:
+            refs.update(doc.xpath("//main/aside//@href | //main/aside//@src", smart_strings=False))
+            if dest.startswith(("/guide/", "/reference/", "/compare/", "/community/", "/docs/", "/agent/chat-bots/")):
+                refs.update(doc.xpath("//main/article//@href | //main/article//@src", smart_strings=False))
+        self.wiki_refs[dest] = refs
+        self.save(doc, dest)
+
+    def save(self, doc, dest, routes=None):
+        if routes:
+            # Browsers never send fragments in HTTP requests. Handle direct
+            # bookmarks and edits to the hash without adding a Back-button loop.
+            doc.find("head").insert(
+                0,
+                E.script(
+                    """
+            (() => {
+                const moved = new Map(Object.entries(%s));
+                function follow() {
+                    let key;
+                    try { key = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+                    const target = moved.get(key.toLowerCase());
+                    if (!target) return;
+                    const url = new URL(target, location.origin);
+                    url.search = location.search;
+                    location.replace(url);
+                }
+                addEventListener("hashchange", follow);
+                follow();
+            })();
+            """
+                    % json.dumps(routes).replace("<", r"\u003c")
+                ),
+            )
         target = self.output / dest.lstrip("/")
         if dest.endswith("/"):
             target = target / "index.html"
@@ -938,7 +960,7 @@ class Site:
             doc = parse(file / "index.html" if file.is_dir() else file)
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
-            ids[path] = set(doc.xpath("//@id | //a/@name"))
+            ids[path] = set(doc.xpath("//@id | //a/@name", smart_strings=False))
             if path.startswith("/plugins/"):
                 if not {"plugin-search", "plugin-results"} <= ids[path]:
                     raise ValueError("Missing plugin search on " + path)
@@ -982,44 +1004,99 @@ class Site:
             for old, destination in routes.items():
                 page, _, fragment = destination.partition("#")
                 links[page, fragment] = source + "#" + old
-        # Compare against this build's wiki, including renamed sections and
-        # external links. A valid old bookmark can still lead to the wrong page.
-        quickstart = parse(self.output / "guide/quickstart/index.html")
-        # Check moved sections against their intended pages independently of
-        # the redirect table, which also contains legacy fragment aliases.
-        routes = {
-            "/guide/quickstart/#2-get-your-list-of-urls-to-archive": "/reference/input-sources/",
-            "/reference/usage/#cli-usage": "/reference/cli/",
-            "/reference/usage/#browser-extension-usage": "/apps/Extension/",
-            "/reference/usage/#ui-usage": "/reference/web-ui/",
-            "/reference/usage/#python-shell-usage": "/reference/python-shell/",
-            "/reference/usage/#sql-shell-usage": "/reference/sql-shell/",
-            "/guide/chromium-install/#setting-up-a-chromium-user-profile": "/guide/cookies-and-sessions/",
-        }
-        aside = quickstart.cssselect("main.manual aside")[0]
-        for source, rendered in zip(self.sidebar.cssselect("h2,h3,a[href]"), aside.cssselect("h2,h3,a[href]"), strict=True):
-            if (source.tag, content(source)) != (rendered.tag, content(rendered)):
+        # The generated guide index always uses the shared sidebar, even
+        # when a wiki revision omits Quickstart or changes its headings.
+        aside = parse(self.output / "guide/index.html").cssselect("main.manual aside")[0]
+        selector = "h1,h2,h3,h4,h5,h6,a"
+        for source, rendered in zip(self.sidebar.cssselect(selector), aside.cssselect(selector), strict=True):
+            if source.tag != rendered.tag:
                 raise ValueError(f"Sidebar differs from _Sidebar.md at {content(source)}")
-            if source.tag != "a":
-                continue
-            target = self.link(source.get("href"), HOME + "/", "en", {"manual"})
-            page, _, fragment = target.partition("#")
-            moved = self.redirects.get(page, {}).get(unquote(fragment).lower())
-            expected = routes.get(target, moved.partition("#")[0] if moved else target)
-            href = rendered.get("href")
-            if href != expected:
-                raise ValueError(f"Expected {content(source)} to link to {expected}, got {href}")
-            url = urlsplit(href)
-            if not url.hostname and url.path not in self.pages:
-                raise ValueError(f"Expected a direct sidebar page for {content(source)}: {href}")
-        if "/guide/screenshots/" in self.pages or quickstart.xpath('//article//a[contains(@href,"pinboard.in/export")]'):
-            raise ValueError("Duplicate screenshots guide or export instructions")
+            raw = source.get("href")
+            if raw is not None:
+                target = self.link(raw, HOME + "/", "en", ids["/guide/"])
+                expected = self.anchor(source, target, "/guide/")
+                expected = self.sidebar_repairs.get(expected, expected)
+                if rendered.get("href") != expected:
+                    raise ValueError(f"Expected {content(source)} to link to {expected}, got {rendered.get('href')}")
+            # Literal URL labels follow the rewritten href. GitHub links
+            # use the site's icon in place of the wiki's external arrow.
+            label = content(source).replace("↗", "").strip()
+            if label != content(rendered).replace("↗", "").strip() and label != raw and not source.xpath(".//a[.=@href]"):
+                raise ValueError(f"Sidebar differs from _Sidebar.md at {content(source)}")
+        for dest, (file, _, article) in self.moved.items():
+            # Verify the actual extracted content, independent of which
+            # sections this wiki revision contains or what they link to.
+            for heading in article.xpath("./h1[@id] | ./h2[@id] | ./h3[@id]"):
+                anchor = heading.get("id")
+                if anchor not in ids[dest]:
+                    raise ValueError(f"Missing section {file.name}#{anchor} on {dest}")
+        if "/guide/screenshots/" in self.pages:
+            raise ValueError("Duplicate screenshots guide")
         for (target, fragment), source in links.items():
             if not (self.output / target.lstrip("/")).exists():
                 raise ValueError(f"{source} links to missing {target}")
             if fragment and target in ids and fragment not in ids[target]:
                 raise ValueError(f"{source} links to missing {target}#{fragment}")
         print(f"Verified {len(links)} local destinations")
+
+    def resolve_wiki_links(self):
+        # Only repair references affected by editorial changes. The final
+        # check still crawls every file, link and fragment in the output.
+        reported = set()
+
+        def resolve(source, ref):
+            url = urlsplit(urljoin(HOME + source, ref))
+            if url.hostname != "archivebox.io":
+                return ref
+            original = url.path
+            page, fragment = unquote(url.path), unquote(url.fragment)
+            if page in self.aliases and page not in self.pages:
+                page = self.aliases[page]
+                url = url._replace(path=page)
+            if page not in self.pages and page.rstrip("/") + "/" in self.pages:
+                page = page.rstrip("/") + "/"
+                url = url._replace(path=page)
+            if page in self.anchors:
+                if not fragment or fragment in self.anchors[page]:
+                    return ref if url.path == original else url._replace(scheme="", netloc="").geturl()
+                # The heading was renamed. Retain the destination page
+                # and query string instead of shipping a dead fragment.
+                result = url._replace(scheme="", netloc="", fragment="").geturl()
+            else:
+                # An asset or historical alias may exist outside the sitemap.
+                file = self.output / page.lstrip("/")
+                if file.is_file() or (file / "index.html").is_file():
+                    return ref
+                result = None
+            if (page, fragment) not in reported:
+                print(f"::warning::Unresolved wiki link on {source}: {ref} ({'using ' + result if result else 'keeping label'})")
+                reported.add((page, fragment))
+            return result
+
+        for source, refs in self.wiki_refs.items():
+            changes = {ref: target for ref in sorted(refs) if (target := resolve(source, ref)) != ref}
+            if source == "/guide/":
+                self.sidebar_repairs = changes
+            routes = self.redirects.get(source)
+            if not changes and not routes:
+                continue
+            # Only the homepage has historical links into arbitrary wiki
+            # headings. Generated section and plugin redirects stay strict.
+            if source == "/" and routes:
+                routes = self.redirects[source] = {key: target for key, ref in routes.items() if (target := resolve(source, ref))}
+            file = self.output / source.lstrip("/")
+            doc = parse(file / "index.html" if file.is_dir() else file)
+            for node in doc.xpath("//a[@href] | //img[@src]"):
+                attr = "href" if node.tag == "a" else "src"
+                ref = node.get(attr)
+                if ref in changes:
+                    if changes[ref]:
+                        node.set(attr, changes[ref])
+                    elif attr == "href":
+                        del node.attrib[attr]
+                    else:
+                        node.drop_tree()
+            self.save(doc, source, routes)
 
     def finish(self):
         sitemap = ET.Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
@@ -1061,9 +1138,17 @@ class Site:
             redirect(old, path, "ArchiveBox")
             if old.endswith("/Setting-up-Storage.html"):
                 redirect(old.replace("Setting-up-Storage", "Setting-Up-Storage"), path, "ArchiveBox")
-        redirect("/guide/web-archiving-community/", "/community/", "Web Archiving Community")
-        redirect("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots")
-        redirect("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots")
+        # Published articles supersede historical aliases. Removed pages
+        # must not leave redirects pointing at nonexistent files.
+        for alias, target, label in [
+            *((old, new, "ArchiveBox") for old, new in self.aliases.items()),
+            ("/guide/web-archiving-community/", "/community/", "Web Archiving Community"),
+            ("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots"),
+            ("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots"),
+            ("/compare/WebRecorder-vs-ArchiveBox/", "/compare/Browsertrix-vs-ArchiveBox/", "Browsertrix vs ArchiveBox"),
+        ]:
+            if target in self.pages and alias not in self.pages:
+                redirect(alias, target, label)
         for file, _ in self.articles.values():
             target = f"/reference/{file.stem.lower()}/"
             if target not in self.pages:
@@ -1072,8 +1157,6 @@ class Site:
             for alias in (f"/reference/{file.stem}/", f"/docs/dev/reference/{file.stem}/", "/docs/dev" + target):
                 if not (self.output / alias.lstrip("/")).exists():
                     redirect(alias, target, file.stem.replace("-", " "))
-        if "/compare/WebRecorder-vs-ArchiveBox/" not in self.pages:
-            redirect("/compare/WebRecorder-vs-ArchiveBox/", "/compare/Browsertrix-vs-ArchiveBox/", "Browsertrix vs ArchiveBox")
         for route in ("ios", "android", "windows", "extension", "electron", "macos"):
             name = {"ios": "iOS", "macos": "iOS"}.get(route, route.title())
             redirect(
@@ -1087,6 +1170,7 @@ class Site:
                 "#archivebox-serverapp",
                 lang,
             )
+        self.resolve_wiki_links()
         self.verify()
         print(f"Built {len(self.pages)} pages, {len(self.plugins)} plugins, {len(self.platforms)} chat platforms")
 
@@ -1103,7 +1187,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     site = Site(args.core, args.inputs, args.output, revision_date(args.archivebox), args.plugins)
-    site.articles, site.moved, site.redirects = prepare_guides(args.wiki)
+    site.articles, site.moved, site.redirects, site.aliases = prepare_guides(args.wiki)
     site.redirects["/"] = README_LINKS.copy()
     site.version = args.version
     site.mount(args.core, "archivebox.io", "/")
