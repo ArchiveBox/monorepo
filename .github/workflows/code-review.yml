@@ -1,0 +1,87 @@
+name: Code review
+
+on:
+  workflow_call:
+  pull_request:
+    types: [opened, edited, reopened, ready_for_review, synchronize]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Pull request number
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the PR description and plugin files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.number }}
+        shell: bash
+        run: |
+          node <<'JS'
+          const { execFileSync } = require('node:child_process')
+          const { appendFileSync } = require('node:fs')
+          const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, GITHUB_STEP_SUMMARY } = process.env
+          if (!/^[1-9]\d*$/.test(number)) throw Error('Expected a pull request number')
+
+          // Read GitHub's rendering so examples in code blocks and hidden template
+          // comments cannot count as screenshots. Never check out or run contributor code.
+          function api(path, ...args) {
+            return JSON.parse(execFileSync('gh', ['api', 'repos/' + repo + '/' + path, ...args],
+              { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }))
+          }
+          const pr = api('pulls/' + number, '-H', 'Accept: application/vnd.github.full+json')
+          const warnings = []
+          const warn = message => warnings.push(message)
+
+          // Automated summaries add commit links and image buttons to otherwise
+          // empty descriptions. Only consider the author's part of the description.
+          const html = (pr.body_html || '').split(/<h[1-6]\b[^>]*>Summary by cubic<\//i)[0]
+          const text = fragment => fragment.replace(/<[^>]*>/g, '').trim()
+          if (!text(html)) warn('Start the PR description with WHY this change is needed.')
+          const headings = [...html.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)]
+          if (headings.some(h => /^(validation|evidence)\s*:?$/i.test(text(h[1]))))
+            warn('Put results beside the behavior they demonstrate and remove the Validation or Evidence heading.')
+          const images = html.match(/<img\b[^>]+>/gi) || []
+          if (!images.some(img => /\ssrc="[^"]+"/i.test(img) && !/shields\.io|\/badges?\/|\/buttons\/|\.svg["?]/i.test(img)))
+            warn('Embed screenshots of the real workflow, including for CLI and backend changes.')
+          // GitHub wraps screenshots in links to the images themselves.
+          const links = [...html.matchAll(/<a\b[^>]*\shref="https?:\/\/[^"]+"[^>]*>([\s\S]*?)<\/a>/gi)]
+          if (!links.some(link => text(link[1])))
+            warn('Link the relevant issue, code, related PR or reference in the description.')
+
+          if (repo === 'ArchiveBox/abx-plugins') {
+            // Check the whole head tree so a small edit need not re-add existing
+            // fixtures and gallery scenarios. Removed plugins need no new files.
+            const files = api('pulls/' + number + '/files?per_page=100', '--paginate', '--slurp').flat()
+            const plugins = new Set(files.flatMap(f => [f.filename, f.previous_filename])
+              .map(path => path?.match(/^abx_plugins\/plugins\/([\w.-]+)\//)?.[1]).filter(Boolean))
+            if (files.length < pr.changed_files) warn('GitHub returned an incomplete list of changed files. Check the remaining plugins manually.')
+            if (plugins.size) {
+              const { tree, truncated } = api('git/trees/' + pr.head.sha + '?recursive=1')
+              if (truncated) warn('GitHub returned an incomplete file tree. Check plugin files manually.')
+              else for (const plugin of plugins) {
+                const dir = 'abx_plugins/plugins/' + plugin + '/'
+                const paths = tree.filter(f => f.type === 'blob' && f.path.startsWith(dir)).map(f => f.path.slice(dir.length))
+                if (!paths.length) continue
+                for (const file of ['config.json', 'screenshot.json'])
+                  if (!paths.includes(file)) warn(plugin + ' needs ' + file + '.')
+                if (!paths.some(path => /^tests\/test_[^/]+\.py$/.test(path)))
+                  warn(plugin + ' needs conftest.py-based tests in tests/test_*.py.')
+              }
+            }
+          }
+
+          for (const message of warnings) console.log('::warning::' + message)
+          const summary = warnings.length ? warnings.map(w => '- ' + w).join('\n') : 'No issues found by the automated checks.'
+          appendFileSync(GITHUB_STEP_SUMMARY, '[' + repo + '#' + number + '](' + pr.html_url + ')\n\n' + summary + '\n')
+          JS
