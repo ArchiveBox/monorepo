@@ -27,7 +27,13 @@ SITES = {
 
 
 def fetch(url):
-    return subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--proto", "=https", "--max-time", "120", url])
+    # The archivebox_public_pages redirects send visitors to the assembled
+    # site. Request the original file bytes so the build can verify SHA256SUMS
+    # without following a redirect back to its own previous output.
+    return subprocess.check_output([
+        "curl", "--fail", "--silent", "--show-error", "--proto", "=https", "--max-time", "120",
+        "--header", "Accept: application/octet-stream", url,
+    ])
 
 
 def inventory(host):
