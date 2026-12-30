@@ -87,3 +87,35 @@ main.manual pre code { background: transparent; border: 0; color: #301b26; paddi
     .resource-links a { padding: 9px 12px; }
     .resource-links ul { gap: 8px; }
 }
+/* The resource manuals follow the system theme, while the catalog normally
+   inherits the marketplace's light palette. Keep text and surfaces paired. */
+main.manual {
+    --ab-fg: var(--ink);
+    --ab-ink-2: var(--copy);
+    --ab-fg-muted: var(--aside-muted);
+    --ab-accent: var(--link);
+    --ab-accent-hover: var(--link);
+    --ab-rule: var(--rule);
+    --ab-bg-sunken: var(--wash);
+}
+main.manual pre { overflow-x: auto; }
+main.manual table { width: 100%; table-layout: fixed; }
+main.manual table :is(th, td) { overflow-wrap: anywhere; }
+.breadcrumbs ol { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 16px; list-style: none; font-size: 14px; }
+.breadcrumbs li + li::before { content: "/"; margin-right: 6px; color: var(--ab-fg-muted); }
+.breadcrumbs [aria-current] { color: var(--ab-fg-muted); }
+.plugin-main h3 { margin: 0; font-size: var(--ab-size-lg); line-height: 1.25; }
+#plugin-gallery > header { display: flex; align-items: center; gap: 16px; }
+#plugin-gallery > header .plugin-icon { position: static; flex: none; }
+#plugin-gallery > header h1 { margin: 0; overflow-wrap: anywhere; }
+.plugin-info-card > h2 { font: 600 var(--ab-size-sm) var(--ab-font-label); margin: 0 0 var(--ab-s-3); }
+.plugin-info-card > div + h2 { margin-top: var(--ab-s-4); }
+.run-tabs h2 { font-size: var(--ab-size-lg); margin: var(--ab-s-4); }
+.config-table tbody th {
+    text-align: left;
+    font: inherit;
+    padding: 10px var(--ab-s-3);
+    border-bottom: 1px solid var(--ab-rule);
+}
+.config-table tbody tr:hover th { background: var(--ab-bg-sunken); }
+#plugin-results p { white-space: pre-line; }

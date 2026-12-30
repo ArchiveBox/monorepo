@@ -18,11 +18,12 @@ from xml.etree import ElementTree as ET
 from html5lib.constants import adjustSVGAttributes
 from lxml import html
 from lxml.builder import E
+from metadata import DESCRIPTIONS, crosslink, social_image, verify_metadata
 
 from sources import SITES
 from screenshots import captions, EXTENSION
 from manual import documents, prepare_guides, wiki_url
-from plugins import contributions, plugin_commands, plugin_modules, resources, screenshots, render_screenshots
+from plugins import contributions, plugin_commands, plugin_metadata, plugin_modules, resources, screenshots, render_screenshots, verify_plugin_metadata
 
 HOME = "https://archivebox.io"
 HOSTS = {host + ".archivebox.io": prefix for host, (_, prefix) in SITES.items()}
@@ -96,14 +97,61 @@ def meta(doc, key):
     return values[0] if values else ""
 
 
+def shorten(text):
+    text = " ".join(text.split())
+    if len(text) <= 170:
+        return text
+    return (text[:167].rsplit(" ", 1)[0] if " " in text[120:167] else text[:167]) + "…"
+
+
 def describe(root, fallback):
     for node in [*root.cssselect("p"), *root.cssselect("li")]:
         if node.xpath("ancestor::details | ancestor::*[contains(@class,'admonition')]"):
             continue
         text = content(node)
         if len(text) > 35:
-            return text if len(text) <= 170 else text[:167].rsplit(" ", 1)[0] + "…"
+            return text
     return fallback
+
+
+def sphinx_page(doc, prefix, path):
+    title = content(doc.find("head/title"))
+    name, _, edition = title.partition(" — ")
+    article = doc.cssselect('[itemprop="articleBody"]')[0]
+    links = E.nav({"aria-label": "Documentation"})
+    for slug, label in (("search", "Search"), ("genindex", "Index"), ("py-modindex", "Python Module Index")):
+        if len(links):
+            links[-1].tail = " · "
+        links.append(E.a(label, href=HOME + prefix + slug + "/"))
+    doc.find(".//footer/hr").addnext(links)
+
+    # Sphinx concatenates standalone Markdown sections. Preserve the anchors
+    # and relative depth of headings when they share a single page.
+    headings = article.xpath(".//h1|.//h2|.//h3|.//h4|.//h5")
+    top = article.findall(".//h1")
+    if len(top) > 1:
+        for heading in headings[headings.index(top[1]):]:
+            heading.tag = "h" + str(int(heading.tag[1]) + 1)
+    if path == prefix + "search/":
+        article.insert(0, E.h1(name))
+        return title, f"Search the {edition} for setup instructions, configuration options, and Python API reference pages."
+    if path == prefix + "README/":
+        return "ArchiveBox README — " + edition, f"Explore the {edition} for an overview of web archiving features, installation options, and the ArchiveBox project."
+    if path == prefix + "genindex/":
+        return title, f"Find classes, methods, functions, and settings by name in the alphabetical index of the {edition}."
+    if path == prefix + "py-modindex/":
+        return title, f"Browse all Python packages and modules in the {edition} and open their API reference pages."
+    if path.startswith(prefix + "apidocs/"):
+        # The first paragraph is often an inherited class signature. Use
+        # the module's own summary and exported names instead.
+        summary = article.xpath(".//section[h1]/p[1]")
+        members = [content(cell) for cell in article.cssselect("table.autosummary td:first-child")[:6]]
+        detail = content(summary[0]) if summary else ""
+        if members:
+            detail += " Includes " + ", ".join(members) + "."
+        return title, f"{edition}. Python API reference for {name}. " + detail
+    summary = describe(article, "")
+    return title, f"{name} · {edition}. {summary}"
 
 
 def revision_date(directory):
@@ -304,8 +352,20 @@ class Site:
         description = description or meta(doc, "description") or describe(doc.find("body"), title)
         image = image or meta(doc, "og:image") or "/assets/social-card.png"
         image = urljoin(HOME, self.link(image, source, language, set()))
-        if image.startswith(HOME + "/") and not (self.output / urlsplit(image).path.lstrip("/")).is_file():
-            image = HOME + "/assets/social-card.png"
+        image, width, height, mime = social_image(self.output, HOME, image)
+        if path.startswith("/live/") and path != "/live/":
+            # The demo canvas fills the viewport. Give assistive technology
+            # a persistent heading while the app replaces its loading status.
+            name = title.partition(" · ")[0]
+            doc.find(".//main").insert(0, E.h1(name, style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"))
+            description = f"Try {name} in your browser with the interactive ArchiveBox Live demo."
+        elif path.endswith("/screenshots/"):
+            headings = [content(h) for h in doc.cssselect("main h2")[:5]]
+            if headings:
+                description = title + ". " + ", ".join(headings) + "."
+        elif path.startswith("/compare/") and description == title:
+            description = f"{title}. Compare how each tool saves websites, organizes collections, and lets you search and export archived content."
+        description = shorten(DESCRIPTIONS.get(dest, description))
         # The app menus share a single source, leaving each site's own CTA and local links in place.
         for menu in doc.cssselect("header .abx-apps"):
             menu.getparent().replace(menu, deepcopy(self.apps))
@@ -378,6 +438,8 @@ class Site:
                         if part.strip()
                     ),
                 )
+        if language == "en" and "/apidocs/" not in path:
+            crosslink(doc, path)
         for link in doc.xpath('//a[starts-with(@href,"https://github.com/")]'):
             if link.text:
                 link.text = link.text.replace("↗", "").rstrip()
@@ -434,6 +496,20 @@ class Site:
             heading = doc.cssselect("main h2")[0]
             heading.tag = "h1"
             head.append(E.style("main h1{font-size:clamp(2rem,4.3vw,3.5rem);line-height:1.05;letter-spacing:0}"))
+        # Markdown embeds include decorative icons beside labels, plus
+        # standalone badge links which need a name even if images are blocked.
+        for img in doc.xpath("//img[not(@alt)]"):
+            link = img.getparent()
+            label = img.get("title", "")
+            if link.tag == "a" and not content(link):
+                badge = urlsplit(img.get("src", "")).path
+                if badge.startswith("/badge/"):
+                    parts = unquote(badge.split("/")[-1]).replace("_", " ").split("-")
+                    label = " ".join(parts[:-1])
+                else:
+                    target = urlsplit(link.get("href", ""))
+                    label = link.get("title") or (target.hostname or "") + target.path
+            img.set("alt", label)
         for img in doc.xpath('//img[starts-with(@src, "/screenshots/")]'):
             # Older manuals reference retired capture recipes. Keep their text
             # and original headings, without publishing a broken image.
@@ -442,7 +518,12 @@ class Site:
         doc.set("lang", language)
         if language == "ar":
             doc.set("dir", "rtl")
-        head.append(E.title(title))
+        captions = doc.xpath('//img[@src=$src and @alt!=""]/@alt', src=urlsplit(image).path)
+        image_alt = captions[0] if captions else title
+        if image == HOME + "/plugins/assets/social-card.png":
+            image_alt = "ArchiveBox Plugin Marketplace"
+        title_node = E.title(title)
+        head.append(title_node)
         head.append(E.link(rel="canonical", href=canonical))
         locales = self.languages.get(path, [])
         if len(locales) > 1:
@@ -464,17 +545,18 @@ class Site:
             "og:title": title,
             "og:description": description,
             "og:image": image,
-            "og:image:alt": title,
+            "og:image:width": str(width),
+            "og:image:height": str(height),
+            "og:image:type": mime,
+            "og:image:alt": image_alt,
             "og:url": canonical,
             "twitter:card": "summary_large_image",
             "twitter:site": "@ArchiveBoxApp",
             "twitter:title": title,
             "twitter:description": description,
             "twitter:image": image,
-            "twitter:image:alt": title,
+            "twitter:image:alt": image_alt,
         }
-        for key, value in tags.items():
-            head.append(E.meta({"property" if key.startswith("og:") else "name": key, "content": value}))
         # Retain software-specific details, but replace legacy publisher URLs and stale page identities.
         graph = []
         for node in doc.xpath('//script[@type="application/ld+json"]'):
@@ -515,12 +597,26 @@ class Site:
                 },
             ]
         )
+        if path.startswith("/plugins/"):
+            plugin_metadata(doc, path, HOME, graph)
+        if article:
+            tags["article:modified_time"] = date
+        for key, value in tags.items():
+            head.append(E.meta({"property" if key.startswith(("og:", "article:")) else "name": key, "content": value}))
         head.append(
             E.script(
                 json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("<", "\\u003c"),
                 type="application/ld+json",
             )
         )
+        # Some themes repeat the viewport or put a large inline stylesheet
+        # before the preview tags. Keep encoding and page identity first.
+        for node in head.xpath('meta[@name="viewport" or @charset]'):
+            node.drop_tree()
+        for node in reversed(head[head.index(title_node):]):
+            head.insert(0, node)
+        head.insert(0, E.meta(name="viewport", content="width=device-width, initial-scale=1"))
+        head.insert(0, E.meta(charset="utf-8"))
         # Wiki links can point forward to pages, Sphinx files or headings
         # that have not been rendered yet. Collect only authored references
         # and inbound documentation links, never template or bundle assets.
@@ -542,8 +638,8 @@ class Site:
         if routes:
             # Browsers never send fragments in HTTP requests. Handle direct
             # bookmarks and edits to the hash without adding a Back-button loop.
-            doc.find("head").insert(
-                0,
+            head = doc.find("head")
+            head.append(
                 E.script(
                     """
             (() => {
@@ -586,6 +682,9 @@ class Site:
                 main.append(part)
                 path = "/" + name + "/"
                 heading = part.cssselect("h2")[0]
+                label = content(heading)
+                if name == "install":
+                    label = content(part.cssselect(".eyebrow")[0])
                 if method:
                     path += INSTALL[method] + "/"
                     for panel in part.cssselect(".install-panel"):
@@ -604,6 +703,7 @@ class Site:
                     if method == "uv":
                         part.get_element_by_id("install-pip").set("open", "")
                         heading.text = "pip"
+                    label += " · " + content(heading)
                     for anchor in part.cssselect(".install-tab"):
                         key = anchor.get("id").removeprefix("install-tab-")
                         anchor.set(
@@ -620,8 +720,8 @@ class Site:
                     path,
                     source,
                     date,
-                    title=content(heading) + " · ArchiveBox",
-                    description=describe(part.cssselect(".install-panel")[0] if method else part, content(heading)),
+                    title=label if "ArchiveBox" in label else label + " · ArchiveBox",
+                    description=(label + ". " if method else "") + describe(part.cssselect(".install-panel")[0] if method else part, content(heading)),
                     language=lang,
                     article=True,
                 )
@@ -682,7 +782,7 @@ class Site:
                 source,
                 date,
                 title=title,
-                description=describe(main, title),
+                description=title + ". " + meta(doc, "description"),
                 language=lang,
                 article=True,
             )
@@ -753,7 +853,7 @@ class Site:
         resources(self, shell, links, source, date)
         gallery = shell.get_element_by_id("plugin-gallery")
         gallery.clear()
-        gallery.tag = "div"
+        gallery.tag = "article"
         gallery.set("id", "plugin-gallery")
         shell.find("head").append(
             E.style(
@@ -791,7 +891,7 @@ class Site:
             intro = body.cssselect(".plugin-modal-description")[0]
             intro.attrib.pop("hidden", None)
             body.cssselect(".plugin-source")[0].attrib.pop("hidden", None)
-            article.append(E.h1(title))
+            article.append(E.header(deepcopy(card.cssselect(".plugin-icon")[0]), E.h1(title)))
             intro.set("id", "description")
             article.append(body)
             # The list lazily opens a dialog. A standalone page must work before
@@ -799,32 +899,45 @@ class Site:
             for bar in body.cssselect(".run-tabs-bar"):
                 for button in bar.cssselect("button"):
                     panel = body.cssselect('[data-run-panel="' + button.get("data-run-tab") + '"]')[0]
-                    panel.addprevious(E.h3(content(button)))
+                    tool = button.get("data-run-tab")
+                    usage = {"abx-dl": "/tools/abx-dl/", "archivebox": "/reference/cli/"}
+                    panel.addprevious(E.h2(content(button).removesuffix(tool), E.a(tool, href=HOME + usage[tool])))
                 bar.drop_tree()
             render_screenshots(body, self.captures[card.get("id")], title, self.output / path.strip("/"))
             for table in body.cssselect(".config-table"):
                 table.set("id", "configuration")
+                for header in table.cssselect("thead th"):
+                    header.set("scope", "col")
                 for code in table.cssselect("tr td:first-child > code:first-child"):
                     key = content(code)
+                    code.getparent().tag = "th"
+                    code.getparent().set("scope", "row")
                     code.getparent().getparent().set("id", key)
                     self.keys.setdefault(key, []).append(card.get("id"))
             images = body.cssselect(".plugin-screenshots img[src]")
             contributions(card, body, self.plugin_root, self.plugin_revision, self.plugins[card.get("id")])
+            for panel in body.cssselect(".plugin-info-card"):
+                panel.tag = "section"
+                for heading in panel.xpath("./span"):
+                    heading.tag = "h2"
             self.write(
                 detail,
                 path,
                 source,
                 date,
-                title=title + " · ArchiveBox",
-                description=content(intro),
+                title=title + " · ArchiveBox Plugins",
+                description=content(intro) if content(intro) != title else f"Explore the {title} plugin for ArchiveBox, including its configuration options, source code, and commands for abx-dl.",
                 image=images[0].get("src") if images else None,
                 article=True,
             )
             routes[card.get("id")] = path
             card.tag = "a"
             card.set("href", HOME + path)
+            card.cssselect("h2")[0].tag = "h3"
             card.cssselect("summary")[0].drop_tag()
-        doc.get_element_by_id("plugin-gallery").tag = "div"
+        gallery = doc.get_element_by_id("plugin-gallery")
+        gallery.tag = "nav"
+        gallery.set("aria-label", "Plugins")
         doc.find("head").append(
             E.style("""
             a.plugin-card{display:block;color:inherit;text-decoration:none}
@@ -896,6 +1009,8 @@ class Site:
             relative = "" if relative == "." else relative + "/"
             lang = relative.strip("/") if relative.strip("/") in self.languages[prefix] else "en"
             path = prefix if lang != "en" else prefix + relative
+            if path == "/apps/Android/live/":
+                continue
             if prefix == "/" and path not in ("/", "/screenshots/"):
                 continue
             if (prefix == "/live/" and relative in ("runtime/", "server/")) or (prefix == "/tools/abxpkg/" and relative == "vm/"):
@@ -926,6 +1041,12 @@ class Site:
                 self.extension_pages(doc, src + "/" + relative, lang, date)
             if path == "/plugins/":
                 self.plugin_pages(doc, src + "/", date)
+                self.write(
+                    doc, path, src + "/", date,
+                    title="ArchiveBox Plugins · Web archiving tools and extractors",
+                    description="Browse ArchiveBox plugins for saving web pages, videos, screenshots, and metadata. Explore examples, dependencies, and settings for ArchiveBox and abx-dl.",
+                )
+                continue
             if path == "/agent/":
                 self.agents(doc, src + "/", date)
                 for tab in doc.cssselect(".install-tab"):
@@ -947,6 +1068,7 @@ class Site:
                 doc.get_element_by_id("usage").addnext(E.span(id="examples"))
             if path == "/tools/abxpkg/":
                 path = "/tools/abxpkg/providers/"
+                doc.get_element_by_id("plugin-gallery").tag = "section"
             self.write(doc, path, src + "/" + relative, date, language=lang)
 
     def verify(self):
@@ -960,8 +1082,10 @@ class Site:
             doc = parse(file / "index.html" if file.is_dir() else file)
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
+            page = verify_metadata(doc, HOME + path)
             ids[path] = set(doc.xpath("//@id | //a/@name", smart_strings=False))
             if path.startswith("/plugins/"):
+                verify_plugin_metadata(doc, HOME + path, page)
                 if not {"plugin-search", "plugin-results"} <= ids[path]:
                     raise ValueError("Missing plugin search on " + path)
                 if len(doc.cssselect("body > footer.abx-footer")) != 1 or doc.cssselect(".abx-footer-local"):
@@ -1142,6 +1266,7 @@ class Site:
         # must not leave redirects pointing at nonexistent files.
         for alias, target, label in [
             *((old, new, "ArchiveBox") for old, new in self.aliases.items()),
+            ("/apps/Android/live/", "/live/android/", "ArchiveBox Live"),
             ("/guide/web-archiving-community/", "/community/", "Web Archiving Community"),
             ("/guide/integrating-with-slack/", "/agent/chat-bots/", "Chat Bots"),
             ("/guide/screenshots/", "/screenshots/", "ArchiveBox UI Screenshots"),
@@ -1216,5 +1341,6 @@ if __name__ == "__main__":
             relative = page.relative_to(source).as_posix()
             doc = parse(page)
             path = prefix + relative.removesuffix("index.html")
-            site.write(doc, path, HOME + prefix + relative, publish_date, article=True)
+            title, description = sphinx_page(doc, prefix, path)
+            site.write(doc, path, HOME + prefix + relative, publish_date, article=True, title=title, description=description)
     site.finish()

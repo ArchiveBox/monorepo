@@ -98,7 +98,7 @@ async function suggest() {
     const matches = [];
     for (const card of items) {
         if (!card.dataset.search.includes(query)) continue;
-        const title = card.querySelector("h2").textContent.trim();
+        const title = card.querySelector("h3").textContent.trim();
         const description = card.querySelector(".plugin-summary-description").textContent.trim();
         const names = [card.id, title.toLowerCase()];
         // Prefer the hook for a host like Codeberg over incidental mentions

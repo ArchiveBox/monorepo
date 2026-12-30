@@ -657,17 +657,24 @@ def documents(site, args):
     bus_date = date(args.abxbus)
     navigation = json.loads((args.abxbus / "docs/docs.json").read_text())["navigation"]
     nav = E.aside()
-    for tab in navigation["tabs"]:
-        for group in tab["groups"]:
+    # Mintlify nests integrations under groups. Keep their pages reachable
+    # from the same sidebar as the top-level guides.
+    def add_groups(groups):
+        for group in groups:
             nav.append(E.h2(group["group"]))
             links = E.ul()
             for slug in group["pages"]:
-                if not isinstance(slug, str):
+                if isinstance(slug, dict):
+                    add_groups([slug])
                     continue
                 filename = args.abxbus / "docs" / (slug + ".mdx")
                 title = re.search(r"^title: *(.*)$", filename.read_text(), re.M)[1].strip('"')
                 links.append(E.li(E.a(title, href="/tools/abxbus/" + (slug + "/" if slug != "index" else ""))))
-            nav.append(links)
+            if len(links):
+                nav.append(links)
+
+    for tab in navigation["tabs"]:
+        add_groups(tab["groups"])
     for file in sorted((args.abxbus / "docs").rglob("*.mdx")):
         relative = file.relative_to(args.abxbus / "docs").with_suffix("").as_posix()
         path = "/tools/abxbus/" + ("" if relative == "index" else relative + "/")
@@ -687,7 +694,7 @@ def documents(site, args):
             article,
             bus_date,
             "https://github.com/ArchiveBox/abxbus/blob/main/docs/" + relative + ".mdx",
-            props["title"].strip('"') + " · abxbus",
+            (relative.split("/")[-1].title() if relative.startswith("integrations/") and props["title"] == "Overview" else props["title"].strip('"')) + " · abxbus",
             props.get("description"),
             nav=nav,
         )

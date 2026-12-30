@@ -13,6 +13,72 @@ from PIL import Image
 from manual import render
 
 
+def plugin_metadata(doc, path, home, graph):
+    """Use the final page's links, headings and published image for both previews and search."""
+    page = graph[-1]
+    url = page["url"]
+    heading = doc.find(".//main//h1")
+    name = heading.text_content().strip()
+    image = page["image"]
+    alt = doc.xpath('//main//img[@src=$src]/@alt', src=urlsplit(image).path)
+    if page["@type"] == "TechArticle":
+        # Keep the page and article distinct so breadcrumbs describe the
+        # navigation hierarchy and the plugin is the subject of the article.
+        article = page
+        article["@id"] = url + "#article"
+        article["headline"] = name
+        article["mainEntityOfPage"] = {"@id": url}
+        page = {"@type": "WebPage", "@id": url, "url": url, "name": article["name"], "mainEntity": {"@id": article["@id"]}}
+        graph.append(page)
+        if doc.cssselect("article#plugin-gallery"):
+            plugin = {
+                "@type": "SoftwareApplication",
+                "@id": url + "#plugin",
+                "name": name,
+                "url": url,
+                "applicationSuite": "ArchiveBox",
+                "description": article["description"],
+            }
+            if alt:
+                plugin["screenshot"] = image
+            article["about"] = plugin
+    else:
+        # Use the visible order, including the resources menu. The search
+        # dropdown is populated on demand and is not part of either list.
+        items = []
+        for link in doc.cssselect("a.plugin-card, .resource-links li a"):
+            label = link.find(".//h3") if "plugin-card" in link.classes else link
+            items.append({"@type": "ListItem", "position": len(items) + 1, "name": label.text_content().strip(), "url": home + link.get("href")})
+        page["@type"] = "CollectionPage"
+        page["mainEntity"] = {"@type": "ItemList", "numberOfItems": len(items), "itemListElement": items}
+
+    if path != "/plugins/":
+        trail = [("ArchiveBox", "/"), ("Plugins", "/plugins/")]
+        if path.startswith("/plugins/resources/") and path != "/plugins/resources/":
+            trail.append(("Plugin resources", "/plugins/resources/"))
+        trail.append((name, path))
+        menu = E.ol()
+        crumbs = []
+        for position, (label, href) in enumerate(trail, 1):
+            menu.append(E.li(E.a(label, href=href) if href != path else E.span({"aria-current": "page"}, label)))
+            crumbs.append({"@type": "ListItem", "position": position, "name": label, "item": home + href})
+        parent = heading.getparent()
+        target = parent if parent.tag in ("header", "nav") else heading
+        target.addprevious(E.nav({"aria-label": "Breadcrumb", "class": "breadcrumbs"}, menu))
+        page["breadcrumb"] = {"@type": "BreadcrumbList", "itemListElement": crumbs}
+
+
+def verify_plugin_metadata(doc, url, page):
+    """Check the serialized links against the published list and navigation."""
+    if page["@type"] == "CollectionPage":
+        links = doc.cssselect("a.plugin-card, .resource-links li a")
+        items = page["mainEntity"]["itemListElement"]
+        if not items or [urlsplit(item["url"]).path for item in items] != [link.get("href") for link in links]:
+            raise ValueError("Incorrect catalog links on " + url)
+    if urlsplit(url).path != "/plugins/" and page["breadcrumb"]["itemListElement"][-1]["item"] != url:
+        raise ValueError("Incorrect breadcrumb on " + url)
+
+
 def resources(site, shell, links, source, date):
     # Render the Markdown checked out alongside the plugins so examples and
     # relative links refer to the same Git revision as the live catalog.
@@ -43,7 +109,7 @@ def resources(site, shell, links, source, date):
         source,
         date,
         title="Plugin resources · ArchiveBox",
-        description=links.cssselect("#context p")[0].text_content().strip(),
+        description="Build ArchiveBox plugins with the plugin specification, hook lifecycle, runtime configuration, templates, and Django models.",
     )
 
     for slug, article in pages.items():
