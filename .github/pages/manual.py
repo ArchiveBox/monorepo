@@ -381,7 +381,17 @@ def documents(site, args):
     # The site header already displays the logo. Keep the wiki's home link.
     for home in sidebar.xpath(".//a[@href=$url and img and not(normalize-space())]", url=HOME + "/docs/"):
         home.remove(home.find("img"))
-        home.text = "📖 Documentation"
+        home.append(E.span({"aria-hidden": "true"}, "📖"))
+        home[-1].tail = " Documentation"
+    # Wiki entries use different emoji widths, and some have no space
+    # before the first link. Keep the symbol separate from the link text
+    # so wrapped labels and notes can share the same left edge.
+    for item in sidebar.cssselect("li"):
+        icon = (item.text or "").strip()
+        if icon and not any(char.isalnum() for char in icon):
+            item.text = None
+            item.insert(0, E.span({"aria-hidden": "true"}, icon))
+            item[0].tail = " "
     # Link to the local instructions by source URL so wiki editors can
     # rename links without changing where they lead.
     for link in sidebar.cssselect("a[href]"):
@@ -423,8 +433,9 @@ def documents(site, args):
                 const current = menu.querySelector('[aria-current="page"]');
                 const sidebar = menu.parentElement;
                 if (menu.open && current) {
-                    const y = current.getBoundingClientRect().top - sidebar.getBoundingClientRect().top;
-                    if (y < 0 || y > sidebar.clientHeight - 48) sidebar.scrollTop += y - sidebar.clientHeight / 2;
+                    const rect = current.getBoundingClientRect();
+                    const y = rect.top - sidebar.getBoundingClientRect().top;
+                    if (y < 0 || y > sidebar.clientHeight - 48) sidebar.scrollTop += y + (rect.height - sidebar.clientHeight) / 2;
                 }
             }
             mobile.addEventListener("change", showMenu);

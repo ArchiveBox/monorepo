@@ -7,7 +7,7 @@ body:has(main.manual) {
 }
 body:has(main.manual)::before {display:none}
 main.manual {
-    display:grid;grid-template-columns:18rem minmax(0,1fr);gap:clamp(2rem,5vw,5rem);
+    display:grid;grid-template-columns:20rem minmax(0,1fr);gap:clamp(2rem,5vw,5rem);
     max-width:1328px;margin:auto;padding:0 1.5rem;
     font:16px/1.7 var(--abx-font-sans);overflow-wrap:anywhere;
 }
@@ -39,22 +39,24 @@ main.manual {
 .manual aside {
     grid-area:1 / 1;position:sticky;top:4.5rem;align-self:start;
     height:calc(100dvh - 4.5rem);overflow:auto;scrollbar-width:thin;
-    border-right:1px solid var(--rule);padding:1.75rem 1rem 2rem 0;font-size:.875rem;line-height:1.45;
+    border-right:1px solid var(--rule);padding:1.75rem 1rem 2rem 0;font-size:.9375rem;line-height:1.45;
 }
 .manual aside > details {margin:0}
 .manual aside > details > summary {display:none}
 .manual aside a {color:inherit;text-decoration:none}
 .manual aside a:hover {color:var(--link)}
-.manual aside h2 {font-size:.75rem;letter-spacing:.075em;text-transform:uppercase;margin:1.35rem .65rem .5rem}
-.manual aside h3 {font-size:.82rem;color:var(--aside-muted);margin:1rem .65rem .4rem}
+.manual aside h2 {font-size:.8125rem;letter-spacing:.075em;text-transform:uppercase;margin:1.35rem .65rem .5rem}
+.manual aside h3 {font-size:.875rem;color:var(--aside-muted);margin:1rem .65rem .4rem}
 .manual aside ul {list-style:none;margin:0;padding:0}
-.manual aside li {padding:.29rem .6rem;border-radius:7px}
+.manual aside li {position:relative;padding:.29rem .6rem;border-radius:7px}
+.manual aside li:has(> span[aria-hidden]) {padding-inline-start:2.25rem}
+.manual aside li > span[aria-hidden] {position:absolute;inset-inline-start:.6rem;width:1.15rem;text-align:center}
+.manual aside p > a > span[aria-hidden] {display:inline-block;width:1.4rem;text-align:center}
 .manual aside li:hover {background:var(--wash)}
-.manual aside li:has(> a:only-child) {position:relative}
-.manual aside li > a:only-child::after {content:"";position:absolute;inset:0}
+.manual aside li > a:only-of-type::after {content:"";position:absolute;inset:0}
 .manual aside li:has(> a[aria-current]) {background:var(--active)}
 .manual aside a[aria-current] {color:var(--link);font-weight:650}
-.manual aside small {color:var(--aside-muted)}
+.manual aside small {font-size:.8125rem;color:var(--aside-muted)}
 .manual aside details > p:first-of-type {font-size:1rem;font-weight:650;margin:0 .6rem;color:var(--ink)}
 @media(max-width:850px) {
     main.manual {grid-template-columns:minmax(0,1fr);gap:0;padding:0 5%}
@@ -76,8 +78,13 @@ main.manual {
 }
 @media(prefers-color-scheme:dark) {
     body:has(main.manual) {
-        color-scheme:dark;--paper:#0d1117;--ink:#f4f5f8;--copy:#d2d7e1;--aside-muted:#acb6c7;
-        --rule:#363b46;--wash:#21252e;--link:#ff9fc3;--active:#422636
+        color-scheme:dark;--paper:#202631;--ink:#f4f5f8;--copy:#e0e5ee;--aside-muted:#bac5d6;
+        --rule:#434d5f;--wash:#2c3442;--link:#ffbad3;--active:#573549
+    }
+    /* GitHub Markdown sets its own colors on the article and tables. */
+    .manual .markdown-body {
+        --bgColor-default:var(--paper);--bgColor-muted:var(--wash);
+        --borderColor-default:var(--rule);--fgColor-accent:#80bbff
     }
     body:has(main.manual) .abx-header {background:var(--paper);border-color:var(--rule);color:var(--ink)}
     body:has(main.manual) :is(.abx-header .abx-subsite,.abx-header .abx-nav > a:not(.abx-cta),.abx-apps > summary) {color:var(--copy);border-color:var(--rule)}
