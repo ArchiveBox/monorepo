@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["lxml>=6,<7", "cssselect>=1.3,<2", "cmarkgfm>=2024", "nh3>=0.3,<0.4", "html5lib==1.1", "pillow>=11,<13"]
+# dependencies = ["lxml>=6,<7", "cssselect>=1.3,<2", "cmarkgfm>=2024", "nh3>=0.3,<0.4", "html5lib==1.1", "pillow>=11,<13", "html-to-markdown==4.3.0", "pyyaml>=6,<7"]
 # ///
 """Assemble archivebox.io from verified static sites and the synchronized wiki."""
 
@@ -18,6 +18,7 @@ from xml.etree import ElementTree as ET
 from html5lib.constants import adjustSVGAttributes
 from lxml import html
 from lxml.builder import E
+from markdown import publish_markdown, publish_skill
 from metadata import DESCRIPTIONS, crosslink, social_image, verify_metadata
 
 from sources import SITES
@@ -122,6 +123,12 @@ def sphinx_page(doc, prefix, path):
     title = content(doc.find("head/title"))
     name, _, edition = title.partition(" — ")
     article = doc.cssselect('[itemprop="articleBody"]')[0]
+    # WebMCP can reuse the manual's GET form, including the current edition's search index.
+    for form in doc.xpath('//form[@id="rtd-search-form"]'):
+        form.set("toolname", "search")
+        form.set("toolautosubmit", "")
+        form.set("tooldescription", f"Search the {edition}.")
+        form.find('.//input[@name="q"]').set("toolparamdescription", "Search terms")
     links = E.nav({"aria-label": "Documentation"})
     for slug, label in (("search", "Search"), ("genindex", "Index"), ("py-modindex", "Python Module Index")):
         if len(links):
@@ -533,6 +540,8 @@ class Site:
         title_node = E.title(title)
         head.append(title_node)
         head.append(E.link(rel="canonical", href=canonical))
+        head.append(E.link(rel="alternate", type="text/markdown", href=canonical + "index.md"))
+        head.append(E.link(rel="describedby", href=HOME + "/llms.txt"))
         locales = self.languages.get(path, [])
         if len(locales) > 1:
             for code in [*locales, "x-default"]:
@@ -1091,6 +1100,8 @@ class Site:
             if doc.xpath('//link[@rel="canonical"]/@href') != [HOME + path] or meta(doc, "og:url") != HOME + path:
                 raise ValueError("Incorrect canonical URL for " + path)
             page = verify_metadata(doc, HOME + path)
+            if doc.xpath('//link[@rel="alternate" and @type="text/markdown"]/@href') != [HOME + path + "index.md"]:
+                raise ValueError("Incorrect Markdown URL for " + path)
             ids[path] = set(doc.xpath("//@id | //a/@name", smart_strings=False))
             if path.startswith("/plugins/"):
                 verify_plugin_metadata(doc, HOME + path, page)
@@ -1238,13 +1249,19 @@ class Site:
             ET.SubElement(url, "lastmod").text = date
         ET.indent(sitemap)
         ET.ElementTree(sitemap).write(self.output / "sitemap.xml", encoding="utf-8", xml_declaration=True)
-        (self.output / "robots.txt").write_text("User-agent: *\nAllow: /\n\nSitemap: " + HOME + "/sitemap.xml\n")
+        # Keep crawling open and express search and retrieval separately from training.
+        (self.output / "robots.txt").write_text(
+            f"User-agent: *\nAllow: /\nContent-Signal: search=yes, ai-input=yes\n\nSitemap: {HOME}/sitemap.xml\n"
+        )
 
         # Pages is a static host. Alias files contain only navigation, never
         # article text, and preserve the original query and fragment.
+        aliases = {}
+
         def redirect(old, target, title, default_hash="", lang="en"):
             if old in self.pages:
                 raise ValueError("Alias conflicts with page " + old)
+            aliases[old] = target
             alias = self.output / old.lstrip("/")
             if old.endswith("/"):
                 alias /= "index.html"
@@ -1304,6 +1321,7 @@ class Site:
                 lang,
             )
         self.resolve_wiki_links()
+        publish_markdown(self.output, self.pages, aliases, HOME)
         self.verify()
         print(f"Built {len(self.pages)} pages, {len(self.plugins)} plugins, {len(self.platforms)} chat platforms")
 
@@ -1351,4 +1369,5 @@ if __name__ == "__main__":
             path = prefix + relative.removesuffix("index.html")
             title, description = sphinx_page(doc, prefix, path)
             site.write(doc, path, HOME + prefix + relative, publish_date, article=True, title=title, description=description)
+    publish_skill(args.archivebox / "skills/archivebox/SKILL.md", args.output)
     site.finish()

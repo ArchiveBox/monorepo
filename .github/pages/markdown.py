@@ -1,0 +1,106 @@
+"""Static Markdown representations of the assembled archivebox.io pages."""
+
+import hashlib
+import json
+import shutil
+from urllib.parse import urljoin, urlsplit
+
+from html_to_markdown import ConversionOptions, InlineDataMedia, convert
+from lxml import html
+import yaml
+
+
+def publish_skill(source, output):
+    # The rendered manual omits YAML front matter. Discovery clients need the
+    # original installable skill and a digest of exactly the bytes they fetch.
+    data = source.read_bytes()
+    fields = yaml.safe_load(data.decode().split("---", 2)[1])
+    path = output / ".well-known/agent-skills/archivebox/SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    index = {
+        "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+        "skills": [{
+            "name": fields["name"],
+            "description": fields["description"],
+            "type": "skill-md",
+            "url": "/" + path.relative_to(output).as_posix(),
+            "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+        }],
+    }
+    (path.parent.parent / "index.json").write_text(json.dumps(index, indent=2) + "\n")
+
+
+def render(doc, home, path, pages):
+    # Wait for wiki link repairs and generated sections. The original source
+    # alone doesn't describe the page users actually see at this URL.
+    articles = doc.cssselect('main.manual > article, [itemprop="articleBody"]')
+    body = articles[0] if articles else doc.find(".//main")
+    for node in body.cssselect("script, style, svg, button, form, .headerlink, .breadcrumbs, .abx-marquee, .loading, img[alt=''][height]"):
+        node.drop_tree()
+    for node in body.cssselect("h1 .hero-subline"):
+        node.text = " " + node.text
+    for code in body.xpath(".//pre[@lang]/code"):
+        code.set("class", "language-" + code.getparent().get("lang"))
+    for badge in body.cssselect('img[src^="https://img.shields.io/"]'):
+        # Badge URLs can include entire embedded icons. Preserve the link label.
+        badge.tag = "span"
+        badge.text = badge.get("alt")
+    for link in body.iter("a"):
+        href = link.get("href")
+        if not href:
+            continue
+        url = urlsplit(urljoin(home + path, href))
+        # Only HTML guarantees the original fragment IDs, especially Sphinx
+        # symbols. Other internal links can go straight to static Markdown.
+        if url.hostname == urlsplit(home).hostname and not url.fragment and not url.query and url.path in pages:
+            link.set("href", home + url.path + "index.md")
+    options = ConversionOptions(base_url=home + path, extract_metadata=False, inline_data_media=InlineDataMedia.ALT_TEXT_ONLY)
+    text = convert(html.tostring(body, encoding="unicode"), options).content.strip()
+    # Interactive search and demo pages only have a heading before JS runs.
+    if text.startswith("# ") and "\n" not in text:
+        description = doc.xpath('//meta[@name="description"]/@content')[0]
+        text += f"\n\n[{description}]({home}{path})"
+    return text + "\n"
+
+
+def publish_markdown(output, pages, aliases, home):
+    # Keep the entry point small. Versioned manuals, plugin lists and other
+    # detailed indexes are themselves Markdown pages with links to their children.
+    titles = {}
+    with (output / "llms-full.txt").open("w") as full:
+        for path in sorted(pages):
+            directory = output / path.lstrip("/")
+            doc = html.document_fromstring((directory / "index.html").read_text(), parser=html.HTMLParser(huge_tree=True))
+            text = render(doc, home, path, pages)
+            if not text.strip():
+                raise ValueError("Empty Markdown for " + path)
+            (directory / "index.md").write_text(text)
+            if path != "/":
+                directory.with_name(directory.name + ".md").write_text(text)
+            if doc.get("lang") != "en":
+                continue
+            titles[path] = " ".join(doc.find("head/title").text.split()).removesuffix(" · ArchiveBox")
+            # Keep different releases and translations out of the same context.
+            if path == "/docs/" or not path.startswith("/docs/"):
+                full.write(f"{home}{path}\n\n{text}\n---\n\n")
+
+    # A Markdown client won't execute a JavaScript bookmark redirect.
+    for old, target in aliases.items():
+        source = output / target.lstrip("/") / "index.md"
+        if old.endswith("/"):
+            shutil.copyfile(source, output / old.lstrip("/") / "index.md")
+        shutil.copyfile(source, output / (old.strip("/") + ".md"))
+
+    with (output / "llms.txt").open("w") as index:
+        index.write(f"# ArchiveBox\n\n> {titles['/']}\n\n")
+        for prefix in ("/docs/", "/guide/", "/reference/", "/agent/", "/tools/", "/apps/", "/"):
+            index.write(f"## {titles[prefix]}\n\n")
+            for path, title in titles.items():
+                if path == prefix or not path.startswith(prefix) or "/" in path[len(prefix):].rstrip("/"):
+                    continue
+                index.write(f"- [{title}]({home}{path}index.md)\n")
+            if prefix == "/agent/":
+                index.write(f"- [SKILL.md]({home}/.well-known/agent-skills/archivebox/SKILL.md)\n")
+            index.write("\n")
+        index.write(f"- [llms-full.txt]({home}/llms-full.txt)\n")
