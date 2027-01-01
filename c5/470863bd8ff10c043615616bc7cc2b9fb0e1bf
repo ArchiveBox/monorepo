@@ -1,0 +1,21 @@
+bin/generate_api_reference.py
+  s_f7f091a1158b0b::t_a82474f2fbfc69 169
+  s_f7f091a1158b0b::t_ab7b375ac5a01d 3,10,13,18-27,48-50,57,59,61-64,68-70,72,78-82,86-89,92,94,98,102-126,128-129,131-136,157-158,166,179,200,205-211,227,234-241,243-251
+  s_f7f091a1158b0b::t_f4270f5e35e117 51-56,73-77,90-91,127,242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5470863bd8ff10c043615616bc7cc2b9fb0e1bf",
+  "prompts": {},
+  "sessions": {
+    "s_f7f091a1158b0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfe8-e04a-7a70-9c00-d88fe4c07914",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
