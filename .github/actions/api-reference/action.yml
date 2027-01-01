@@ -1,0 +1,29 @@
+name: Generate API reference
+description: Check the public docstrings on pull requests and publish changes on main.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        persist-credentials: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    - uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8
+      with:
+        python-version: "3.13"
+        enable-cache: false
+    - shell: bash
+      run: |
+        # Run the generator shipped with this action. Never import the application
+        # or install its dependencies while the job can update the repository.
+        script="$GITHUB_ACTION_PATH/../../../bin/generate_api_reference.py"
+        if [[ "$GITHUB_EVENT_NAME" != push || "$GITHUB_REF" != refs/heads/main ]]; then
+          uv run --no-config --python 3.13 --script "$script" --check .
+          exit 0
+        fi
+        uv run --no-config --python 3.13 --script "$script" .
+        git diff --quiet -- README.md API.md && exit 0
+        git add -u -- README.md
+        if [[ -f API.md ]]; then git add -u -- API.md; fi
+        git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+          commit -m "Generate the API reference from public docstrings"
+        # A newer push has its own run and must keep its own source links.
+        git push origin HEAD:main

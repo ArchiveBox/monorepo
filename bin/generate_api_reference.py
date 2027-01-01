@@ -6,19 +6,24 @@
 import argparse
 import ast
 import re
-from collections import Counter
+import tomllib
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HEADING = "## API Reference"
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def entries(repo):
+def entries(repo, package):
     # Reading source keeps generation independent of Django setup and optional dependencies.
-    for path in sorted((repo / repo.name.replace("-", "_")).rglob("*.py")):
+    for path in sorted(package.rglob("*.py")):
         relative = path.relative_to(repo)
         if (
-            {"test", "tests"} & set(relative.parts)
+            {"test", "tests", "migrations"} & set(relative.parts)
+            or any(
+                part.startswith("_") and part != "__init__.py"
+                for part in relative.parts
+            )
             or path.name.startswith("test_")
             or path.name.endswith("_test.py")
         ):
@@ -29,17 +34,22 @@ def entries(repo):
 
         def documented(node):
             # A method with only a docstring needs to keep its body.
-            return ast.get_docstring(node) and not any(
-                lines[line - 2].strip() == "# api: ignore"
-                for line in (node.lineno, *(d.lineno for d in node.decorator_list))
-                if line > 1
+            return (
+                not node.name.startswith("_")
+                and ast.get_docstring(node)
+                and not any(
+                    lines[line - 2].strip() == "# api: ignore"
+                    for line in (node.lineno, *(d.lineno for d in node.decorator_list))
+                    if line > 1
+                )
             )
 
         for node in ast.parse(source, filename=str(path)).body:
             if not isinstance(node, (*FUNCTION, ast.ClassDef)):
                 continue
-            if documented(node):
-                yield relative, module, node.name, node
+            if not documented(node):
+                continue
+            yield relative, module, node.name, node
             if isinstance(node, ast.ClassDef):
                 for method in node.body:
                     if isinstance(method, FUNCTION) and documented(method):
@@ -57,8 +67,21 @@ def signature(node):
         )
         if not init:
             decorators = [ast.unparse(d) for d in node.decorator_list]
-            if any(d.startswith("dataclass") for d in decorators) or any(
-                ast.unparse(b) == "NamedTuple" for b in node.bases
+            bases = {ast.unparse(b) for b in node.bases}
+            if "BaseEvent" in bases:
+                # Show the application payload, omitting bus scheduling metadata.
+                return wrap(
+                    name,
+                    ["*"]
+                    + [
+                        ast.unparse(field)
+                        for field in node.body
+                        if isinstance(field, ast.AnnAssign) and field.value is None
+                    ],
+                )
+            if (
+                any(d.startswith("dataclass") for d in decorators)
+                or "NamedTuple" in bases
             ):
                 params = ["*"] if any("kw_only=True" in d for d in decorators) else []
                 for field in node.body:
@@ -129,7 +152,6 @@ def parameters(args, typed):
     values.extend(
         parameter(arg, default)
         for arg, default in zip(args.kwonlyargs, args.kw_defaults)
-        if arg.arg != "logger" or default is None
     )
     if args.kwarg:
         values.append("**" + parameter(args.kwarg, None))
@@ -140,12 +162,26 @@ def anchor(name):
     return re.sub(r"[^\w -]", "", name.lower()).replace(" ", "-")
 
 
+# Keep examples verbatim. A Python comment at the start of a line can look
+# exactly like a Markdown heading, and links inside code render as literal text.
+FENCE = re.compile(
+    r"(^[ ]{0,3}(?:`{3,}|~{3,})[^\n]*\n.*?^[ ]{0,3}(?:`{3,}|~{3,})[ \t]*$)", re.M | re.S
+)
+
+
+def prose(text, transform):
+    return "".join(
+        part if i % 2 else transform(part) for i, part in enumerate(FENCE.split(text))
+    )
+
+
 def reference(repo):
-    items = list(entries(repo))
+    project = tomllib.loads((repo / "pyproject.toml").read_text())["project"]["name"]
+    package = repo / project.replace("-", "_")
+    items = list(entries(repo, package))
     # Templates, browser APIs and management commands have no public Python signature.
     # A package docstring with its own headings can introduce these interfaces.
-    package = repo / repo.name.replace("-", "_") / "__init__.py"
-    doc = ast.get_docstring(ast.parse(package.read_bytes())) or ""
+    doc = ast.get_docstring(ast.parse((package / "__init__.py").read_bytes())) or ""
     if not items and not doc:
         raise ValueError(f"No documented API in {repo}")
     counts = Counter(name for _, _, name, _ in items)
@@ -153,19 +189,33 @@ def reference(repo):
         name if counts[name] == 1 else f"{module}.{name}"
         for _, module, name, _ in items
     ]
-    lines = [HEADING]
+    lines = []
     intro = doc if not items or doc.startswith("### ") else ""
-    headings = re.findall(r"^### (.+)$", intro, re.M)
-    all_titles = titles + re.findall(r"^#{3,4} (.+)$", intro, re.M)
+    headings = re.findall(r"^### (.+)$", FENCE.sub("", intro), re.M)
+    all_titles = titles + re.findall(r"^#{3,4} (.+)$", FENCE.sub("", intro), re.M)
     if len(set(map(anchor, all_titles))) != len(all_titles):
         raise ValueError(f"Duplicate heading in {repo}")
-    links = [f"[{label}](#{anchor(label)})" for label in headings] + [
-        f"[`{title}`](#{anchor(title)})"
-        for title, (_, _, name, _) in zip(titles, items)
-        if "." not in name
-    ]
-    if len(links) > 1:
-        lines.append(" · ".join(links))
+    links = [f"[{label}](#{anchor(label)})" for label in headings]
+    modules = defaultdict(list)
+    for title, (_, module, name, _) in zip(titles, items):
+        if "." not in name:
+            modules[module].append(f"[`{title}`](#{anchor(title)})")
+    # Long indexes are easier to scan by module than as one paragraph.
+    if len(modules) > 1 and sum(map(len, modules.values())) > 10:
+        if links:
+            lines.append(" · ".join(links))
+        lines.append(
+            "\n".join(
+                f"- `{module.removeprefix(package.name + '.')}` · "
+                + " · ".join(entries)
+                for module, entries in modules.items()
+            )
+        )
+    else:
+        for group in modules.values():
+            links.extend(group)
+        if len(links) > 1:
+            lines.append(" · ".join(links))
     if intro:
         lines.append(intro)
     for title, (path, module, name, node) in zip(titles, items):
@@ -184,11 +234,21 @@ def reference(repo):
                 return f"[{match[0]}](#{anchor(target)})"
             return match[0]
 
-        lines.append(re.sub(r"(?<!\x5b)`([\w.]+(?:\(\))?)`", link, doc))
+        lines.append(
+            prose(doc, lambda text: re.sub(r"(?<!\x5b)`([\w.]+(?:\(\))?)`", link, text))
+        )
         sig = signature(node)
         if sig:
             lines.append(f"```python\n{sig}\n```" if "\n" in sig else f"`{sig}`")
-    return "\n\n".join(lines) + "\n"
+    # Package metadata also renders on PyPI, where relative repository links break.
+    base = f"https://github.com/ArchiveBox/{project}/blob/main/"
+    return (
+        prose(
+            "\n\n".join(lines),
+            lambda text: re.sub(r"\]\((?=[\w.-]+/)", "](" + base, text),
+        )
+        + "\n"
+    )
 
 
 def main():
@@ -200,22 +260,27 @@ def main():
     for repo in args.repos:
         repo = repo.resolve()
         path = repo / "README.md"
-        original = path.read_bytes() if path.exists() else b""
-        # Only replace our own section. Never discard hand-written documentation.
-        before, _, after = original.partition(f"{HEADING}\n".encode())
-        if HEADING.encode() in before or re.search(rb"^#{1,2} ", after, re.M):
-            raise ValueError(f"Unmanaged section in {path}")
-        gap = (
-            b""
-            if not before or before.endswith(b"\n\n")
-            else b"\n"
-            if before.endswith(b"\n")
-            else b"\n\n"
-        )
-        updated = before + gap + reference(repo).encode()
+        original = path.read_bytes()
+        heading = HEADING
+        # Some packages publish the reference on a dedicated page linked by
+        # the README. Only update an existing page, never create a new section.
+        if b"[API reference](API.md)" in original:
+            path = repo / "API.md"
+            original = path.read_bytes()
+            heading = "# API reference"
+        before, found, after = original.partition((heading + "\n").encode())
+        if (
+            not found
+            or (before and not before.endswith(b"\n"))
+            or re.search(
+                rf"^#{{1,{heading.index(' ')}}} ", FENCE.sub("", after.decode()), re.M
+            )
+        ):
+            raise ValueError(f"Missing or unmanaged section in {path}")
+        updated = before + found + b"\n" + reference(repo).encode()
         if updated != original:
             stale = True
-            print(path)
+            print(f"Stale API reference in {path}" if args.check else path)
             if not args.check:
                 path.write_bytes(updated)
     if stale and args.check:
