@@ -1,0 +1,30 @@
+.github/actions/api-reference/action.yml
+  s_f7f091a1158b0b::t_aa463280e4fc3b 1-29
+bin/generate_api_reference.py
+  s_f7f091a1158b0b::t_aa463280e4fc3b 9,17,19,22-26,37-44,50-52,165-177,179-181,192,194-195,237-239,243-251,263-280
+  s_2cf435ee058639::t_f3cb6722c887b2 10,70-84,184,198-218,283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6d22abef02e14e061897872d8410338784310b33",
+  "prompts": {},
+  "sessions": {
+    "s_2cf435ee058639": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c6a5-5896-7562-9855-cdcf73958cae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_f7f091a1158b0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfe8-e04a-7a70-9c00-d88fe4c07914",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
