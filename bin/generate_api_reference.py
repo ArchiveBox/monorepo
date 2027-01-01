@@ -32,130 +32,117 @@ def entries(repo, package):
         source = path.read_text()
         lines = source.splitlines()
 
-        def documented(node):
-            # A method with only a docstring needs to keep its body.
+        def visible(node):
             return (
-                not node.name.startswith("_")
-                and ast.get_docstring(node)
-                and not any(
-                    lines[line - 2].strip() == "# api: ignore"
-                    for line in (node.lineno, *(d.lineno for d in node.decorator_list))
-                    if line > 1
-                )
+                not node.name.startswith("_") or node.name in {"__init__", "__call__"}
+            ) and not any(
+                lines[line - 2].strip() == "# api: ignore"
+                for line in (node.lineno, *(d.lineno for d in node.decorator_list))
+                if line > 1
             )
 
         for node in ast.parse(source, filename=str(path)).body:
             if not isinstance(node, (*FUNCTION, ast.ClassDef)):
                 continue
-            if not documented(node):
+            if not visible(node) or not ast.get_docstring(node):
                 continue
+            if isinstance(node, ast.ClassDef):
+                # The class contract includes abstract hooks and callable instances
+                # even when their definitions are only one-line protocol stubs.
+                node.body = [
+                    m for m in node.body if not isinstance(m, FUNCTION) or visible(m)
+                ]
             yield relative, module, node.name, node
             if isinstance(node, ast.ClassDef):
                 for method in node.body:
-                    if isinstance(method, FUNCTION) and documented(method):
+                    if isinstance(method, FUNCTION) and ast.get_docstring(method):
                         yield relative, module, f"{node.name}.{method.name}", method
 
 
-def signature(node):
-    # Prefer short typed signatures. Keep every parameter and default even when
-    # nested type annotations would otherwise fill most of a phone screen.
+def declaration(node):
     name = node.name
+    if node.type_params:
+        name += "[" + ", ".join(map(ast.unparse, node.type_params)) + "]"
+    return name
+
+
+def signature(node):
     if isinstance(node, ast.ClassDef):
-        init = next(
-            (f for f in node.body if isinstance(f, FUNCTION) and f.name == "__init__"),
-            None,
+        bases = [ast.unparse(base) for base in (*node.bases, *node.keywords)]
+        header = "class " + declaration(node)
+        if bases:
+            header += "(" + ", ".join(bases) + ")"
+        lines = ["@" + ast.unparse(d) for d in node.decorator_list]
+        lines.append(header + ":")
+        # These fields are part of construction or the protocol. Avoid exposing
+        # Django model internals and abxbus scheduling settings as payload.
+        fields = any(d.startswith("@dataclass") for d in lines) or bool(
+            {"NamedTuple", "TypedDict", "Protocol", "BaseEvent"} & set(bases)
         )
-        if not init:
-            decorators = [ast.unparse(d) for d in node.decorator_list]
-            bases = {ast.unparse(b) for b in node.bases}
-            if "BaseEvent" in bases:
-                # Show the application payload, omitting bus scheduling metadata.
-                return wrap(
-                    name,
-                    ["*"]
-                    + [
-                        ast.unparse(field)
-                        for field in node.body
-                        if isinstance(field, ast.AnnAssign) and field.value is None
-                    ],
-                )
-            if (
-                any(d.startswith("dataclass") for d in decorators)
-                or "NamedTuple" in bases
+        members = []
+        for item in node.body:
+            if isinstance(item, FUNCTION):
+                members.append(signature(item))
+            elif (
+                fields
+                and isinstance(item, ast.AnnAssign)
+                and isinstance(item.target, ast.Name)
             ):
-                params = ["*"] if any("kw_only=True" in d for d in decorators) else []
-                for field in node.body:
-                    if not isinstance(field, ast.AnnAssign) or not isinstance(
-                        field.target, ast.Name
-                    ):
-                        continue
-                    value = ast.unparse(field.value) if field.value else ""
-                    if "init=False" in value or ast.unparse(
-                        field.annotation
-                    ).startswith("ClassVar"):
-                        continue
-                    value = re.sub(r"field\(default_factory=(\w+)\)", r"\1()", value)
-                    params.append(field.target.id + ("=" + value if value else ""))
-                return wrap(name, params)
-            return ""
-        node = init
-    if isinstance(node, ast.AsyncFunctionDef):
-        name = "async " + name
-    if any(
-        ast.unparse(d) in ("property", "cached_property") for d in node.decorator_list
-    ):
-        return ""
-    result = (
-        " -> " + ast.unparse(node.returns)
-        if node.returns and node.name != "__init__"
-        else ""
-    )
-    typed = name + "(" + ", ".join(parameters(node.args, True)) + ")" + result
-    return typed if len(typed) <= 84 else wrap(name, parameters(node.args, False))
+                if item.target.id.startswith("_") or (
+                    "BaseEvent" in bases and item.target.id.startswith("event_")
+                ):
+                    continue
+                members.append(ast.unparse(item))
+        if not members:
+            return "\n".join(lines) + " ..."
+        lines.extend(
+            "    " + line for member in members for line in member.splitlines()
+        )
+        return "\n".join(lines)
+
+    prefix = "async def " if isinstance(node, ast.AsyncFunctionDef) else "def "
+    head = prefix + declaration(node) + "("
+    tail = ")" + (" -> " + ast.unparse(node.returns) if node.returns else "") + ": ..."
+    # Wrap at parameter boundaries so annotations and defaults survive intact.
+    params = list(parameters(node.args))
+    args = ", ".join(params)
+    if len(head + args + tail) > 92 and params:
+        rows = []
+        for arg in params:
+            if not rows or len(rows[-1]) + len(arg) > 78:
+                rows.append("    " + arg + ",")
+            else:
+                rows[-1] += " " + arg + ","
+        args = "\n" + "\n".join(rows) + "\n"
+    decorators = [
+        "@" + ast.unparse(d)
+        for d in node.decorator_list
+        if not ast.unparse(d).startswith("lru_cache")
+    ]
+    return "\n".join([*decorators, head + args + tail])
 
 
-def wrap(name, params):
-    line = name + "(" + ", ".join(params) + ")"
-    if len(line) <= 84:
-        return line
-    rows = []
-    for arg in params:
-        if not rows or len(rows[-1]) + len(arg) > 76:
-            rows.append("    " + arg + ",")
-        else:
-            rows[-1] += " " + arg + ","
-    return name + "(\n" + "\n".join(rows) + "\n)"
-
-
-def parameters(args, typed):
-    # Split only at argument boundaries. Defaults can themselves contain commas.
-    values = []
-    positional = args.posonlyargs + args.args
-    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
-
+def parameters(args):
     def parameter(arg, default):
-        value = ast.unparse(arg) if typed else arg.arg
+        value = ast.unparse(arg)
         if default is not None:
-            value += (" = " if typed and arg.annotation else "=") + ast.unparse(default)
+            value += (" = " if arg.annotation else "=") + ast.unparse(default)
         return value
 
+    positional = args.posonlyargs + args.args
+    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
     for i, (arg, default) in enumerate(zip(positional, defaults)):
-        if i == 0 and arg.arg in ("self", "cls"):
-            continue
-        values.append(parameter(arg, default))
+        yield parameter(arg, default)
         if i + 1 == len(args.posonlyargs):
-            values.append("/")
+            yield "/"
     if args.vararg:
-        values.append("*" + parameter(args.vararg, None))
+        yield "*" + ast.unparse(args.vararg)
     elif args.kwonlyargs:
-        values.append("*")
-    values.extend(
-        parameter(arg, default)
-        for arg, default in zip(args.kwonlyargs, args.kw_defaults)
-    )
+        yield "*"
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        yield parameter(arg, default)
     if args.kwarg:
-        values.append("**" + parameter(args.kwarg, None))
-    return values
+        yield "**" + ast.unparse(args.kwarg)
 
 
 def anchor(name):
@@ -223,6 +210,9 @@ def reference(repo):
         lines.append(("####" if member else "###") + f" `{title}`")
         if not member:
             lines.append(f"[`from {module} import {name}`]({path}#L{node.lineno})")
+            # Keep signatures next to the import. The class block already
+            # includes its methods, so each declaration appears exactly once.
+            lines.append(f"```text\n{signature(node)}\n```")
         doc = ast.get_docstring(node)
 
         # Keep references readable in Python help, and link only unambiguous names.
@@ -237,11 +227,6 @@ def reference(repo):
         lines.append(
             prose(doc, lambda text: re.sub(r"(?<!\x5b)`([\w.]+(?:\(\))?)`", link, text))
         )
-        sig = signature(node)
-        if sig:
-            # Signatures describe parameters. Only runnable examples should be
-            # parsed and reformatted as Python by the project’s Markdown formatter.
-            lines.append(f"```text\n{sig}\n```" if "\n" in sig else f"`{sig}`")
     # Package metadata also renders on PyPI, where relative repository links break.
     base = f"https://github.com/ArchiveBox/{project}/blob/main/"
     return (
@@ -263,20 +248,12 @@ def main():
         repo = repo.resolve()
         path = repo / "README.md"
         original = path.read_bytes()
-        heading = HEADING
-        # Some packages publish the reference on a dedicated page linked by
-        # the README. Only update an existing page, never create a new section.
-        if b"[API reference](API.md)" in original:
-            path = repo / "API.md"
-            original = path.read_bytes()
-            heading = "# API reference"
-        before, found, after = original.partition((heading + "\n").encode())
+        before, found, after = original.partition((HEADING + "\n").encode())
+        # Never consume a handwritten section following the generated one.
         if (
             not found
             or (before and not before.endswith(b"\n"))
-            or re.search(
-                rf"^#{{1,{heading.index(' ')}}} ", FENCE.sub("", after.decode()), re.M
-            )
+            or re.search(r"^#{1,2} ", FENCE.sub("", after.decode()), re.M)
         ):
             raise ValueError(f"Missing or unmanaged section in {path}")
         updated = before + found + b"\n" + reference(repo).encode()

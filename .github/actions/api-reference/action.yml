@@ -20,9 +20,8 @@ runs:
           exit 0
         fi
         uv run --no-config --python 3.13 --script "$script" .
-        git diff --quiet -- README.md API.md && exit 0
+        git diff --quiet -- README.md && exit 0
         git add -u -- README.md
-        if [[ -f API.md ]]; then git add -u -- API.md; fi
         git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
           commit -m "Generate the API reference from public docstrings"
         # A newer push has its own run and must keep its own source links.
