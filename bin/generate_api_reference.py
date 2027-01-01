@@ -1,17 +1,30 @@
 # /// script
 # requires-python = ">=3.13"
+# dependencies = ["ruff==0.17.8"]
 # ///
 """Generate the API Reference in one or more Django projects. Run with uv from the workspace root."""
 
 import argparse
 import ast
 import re
+import subprocess
 import tomllib
 from collections import Counter, defaultdict
+from copy import copy
 from pathlib import Path
 
 HEADING = "## API Reference"
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+# Construction, calling and container access are public operations even
+# though their Python method names begin with underscores.
+SPECIAL_METHODS = {
+    "__init__",
+    "__call__",
+    "__getitem__",
+    "__setitem__",
+    "__contains__",
+    "__len__",
+}
 
 
 def entries(repo, package):
@@ -32,117 +45,95 @@ def entries(repo, package):
         source = path.read_text()
         lines = source.splitlines()
 
+        tree = ast.parse(source, filename=str(path))
+        # A docstring adds an explanation. It must never decide whether a
+        # public declaration is discoverable, including one-line protocols.
+        exports = None
+        for statement in tree.body:
+            if isinstance(statement, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "__all__" for t in statement.targets
+            ):
+                exports = set(ast.literal_eval(statement.value))
+
         def visible(node):
-            return (
-                not node.name.startswith("_") or node.name in {"__init__", "__call__"}
-            ) and not any(
+            return not any(
                 lines[line - 2].strip() == "# api: ignore"
-                for line in (node.lineno, *(d.lineno for d in node.decorator_list))
+                for line in (
+                    node.lineno,
+                    *(d.lineno for d in getattr(node, "decorator_list", ())),
+                )
                 if line > 1
             )
 
-        for node in ast.parse(source, filename=str(path)).body:
-            if not isinstance(node, (*FUNCTION, ast.ClassDef)):
+        overloads = defaultdict(list)
+        for node in tree.body:
+            if not isinstance(node, (*FUNCTION, ast.ClassDef, ast.TypeAlias)):
                 continue
-            if not visible(node) or not ast.get_docstring(node):
+            name = node.name.id if isinstance(node, ast.TypeAlias) else node.name
+            public = (
+                name in exports if exports is not None else not name.startswith("_")
+            )
+            if not public or not visible(node):
+                continue
+            if isinstance(node, FUNCTION) and any(
+                ast.unparse(d) in {"overload", "typing.overload"}
+                for d in node.decorator_list
+            ):
+                overloads[name].append(node)
                 continue
             if isinstance(node, ast.ClassDef):
-                # The class contract includes abstract hooks and callable instances
-                # even when their definitions are only one-line protocol stubs.
                 node.body = [
-                    m for m in node.body if not isinstance(m, FUNCTION) or visible(m)
+                    m
+                    for m in node.body
+                    if not isinstance(m, FUNCTION)
+                    or (
+                        visible(m)
+                        and (m.name in SPECIAL_METHODS or not m.name.startswith("_"))
+                    )
                 ]
-            yield relative, module, node.name, node
+            yield relative, module, name, node, overloads[name]
             if isinstance(node, ast.ClassDef):
                 for method in node.body:
                     if isinstance(method, FUNCTION) and ast.get_docstring(method):
-                        yield relative, module, f"{node.name}.{method.name}", method
-
-
-def declaration(node):
-    name = node.name
-    if node.type_params:
-        name += "[" + ", ".join(map(ast.unparse, node.type_params)) + "]"
-    return name
+                        yield relative, module, f"{name}.{method.name}", method, ()
 
 
 def signature(node):
-    if isinstance(node, ast.ClassDef):
-        bases = [ast.unparse(base) for base in (*node.bases, *node.keywords)]
-        header = "class " + declaration(node)
-        if bases:
-            header += "(" + ", ".join(bases) + ")"
-        lines = ["@" + ast.unparse(d) for d in node.decorator_list]
-        lines.append(header + ":")
-        # These fields are part of construction or the protocol. Avoid exposing
-        # Django model internals and abxbus scheduling settings as payload.
-        fields = any(d.startswith("@dataclass") for d in lines) or bool(
-            {"NamedTuple", "TypedDict", "Protocol", "BaseEvent"} & set(bases)
-        )
-        members = []
-        for item in node.body:
-            if isinstance(item, FUNCTION):
-                members.append(signature(item))
-            elif (
-                fields
-                and isinstance(item, ast.AnnAssign)
-                and isinstance(item.target, ast.Name)
+    # Let Python preserve positional-only markers, generics, annotations and
+    # defaults. Never copy an implementation into a signature.
+    if isinstance(node, ast.TypeAlias):
+        return node
+    stub = copy(node)
+    stub.body = [ast.Expr(value=ast.Constant(value=Ellipsis))]
+    if isinstance(node, FUNCTION):
+        stub.decorator_list = [
+            d for d in node.decorator_list if not ast.unparse(d).startswith("lru_cache")
+        ]
+        return stub
+
+    bases = {ast.unparse(b) for b in node.bases}
+    fields = any(
+        ast.unparse(d).startswith("dataclass") for d in node.decorator_list
+    ) or bool({"NamedTuple", "TypedDict", "Protocol", "BaseEvent"} & bases)
+    members = []
+    for item in node.body:
+        if isinstance(item, FUNCTION):
+            members.append(signature(item))
+        elif (
+            fields
+            and isinstance(item, ast.AnnAssign)
+            and isinstance(item.target, ast.Name)
+        ):
+            # Bus scheduling settings describe dispatch and are shared across events.
+            if not item.target.id.startswith("_") and not (
+                "BaseEvent" in bases and item.target.id.startswith("event_")
             ):
-                if item.target.id.startswith("_") or (
-                    "BaseEvent" in bases and item.target.id.startswith("event_")
-                ):
-                    continue
-                members.append(ast.unparse(item))
-        if not members:
-            return "\n".join(lines) + " ..."
-        lines.extend(
-            "    " + line for member in members for line in member.splitlines()
-        )
-        return "\n".join(lines)
-
-    prefix = "async def " if isinstance(node, ast.AsyncFunctionDef) else "def "
-    head = prefix + declaration(node) + "("
-    tail = ")" + (" -> " + ast.unparse(node.returns) if node.returns else "") + ": ..."
-    # Wrap at parameter boundaries so annotations and defaults survive intact.
-    params = list(parameters(node.args))
-    args = ", ".join(params)
-    if len(head + args + tail) > 92 and params:
-        rows = []
-        for arg in params:
-            if not rows or len(rows[-1]) + len(arg) > 78:
-                rows.append("    " + arg + ",")
-            else:
-                rows[-1] += " " + arg + ","
-        args = "\n" + "\n".join(rows) + "\n"
-    decorators = [
-        "@" + ast.unparse(d)
-        for d in node.decorator_list
-        if not ast.unparse(d).startswith("lru_cache")
-    ]
-    return "\n".join([*decorators, head + args + tail])
-
-
-def parameters(args):
-    def parameter(arg, default):
-        value = ast.unparse(arg)
-        if default is not None:
-            value += (" = " if arg.annotation else "=") + ast.unparse(default)
-        return value
-
-    positional = args.posonlyargs + args.args
-    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
-    for i, (arg, default) in enumerate(zip(positional, defaults)):
-        yield parameter(arg, default)
-        if i + 1 == len(args.posonlyargs):
-            yield "/"
-    if args.vararg:
-        yield "*" + ast.unparse(args.vararg)
-    elif args.kwonlyargs:
-        yield "*"
-    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
-        yield parameter(arg, default)
-    if args.kwarg:
-        yield "**" + ast.unparse(args.kwarg)
+                members.append(item)
+        elif "models.TextChoices" in bases and isinstance(item, ast.Assign):
+            members.append(item)
+    if members:
+        stub.body = members
+    return stub
 
 
 def anchor(name):
@@ -163,7 +154,8 @@ def prose(text, transform):
 
 
 def reference(repo):
-    project = tomllib.loads((repo / "pyproject.toml").read_text())["project"]["name"]
+    settings = tomllib.loads((repo / "pyproject.toml").read_text())
+    project = settings["project"]["name"]
     package = repo / project.replace("-", "_")
     items = list(entries(repo, package))
     # Templates, browser APIs and management commands have no public Python signature.
@@ -171,10 +163,10 @@ def reference(repo):
     doc = ast.get_docstring(ast.parse((package / "__init__.py").read_bytes())) or ""
     if not items and not doc:
         raise ValueError(f"No documented API in {repo}")
-    counts = Counter(name for _, _, name, _ in items)
+    counts = Counter(name for _, _, name, _, _ in items)
     titles = [
         name if counts[name] == 1 else f"{module}.{name}"
-        for _, module, name, _ in items
+        for _, module, name, _, _ in items
     ]
     lines = []
     intro = doc if not items or doc.startswith("### ") else ""
@@ -184,7 +176,7 @@ def reference(repo):
         raise ValueError(f"Duplicate heading in {repo}")
     links = [f"[{label}](#{anchor(label)})" for label in headings]
     modules = defaultdict(list)
-    for title, (_, module, name, _) in zip(titles, items):
+    for title, (_, module, name, _, _) in zip(titles, items):
         if "." not in name:
             modules[module].append(f"[`{title}`](#{anchor(title)})")
     # Long indexes are easier to scan by module than as one paragraph.
@@ -205,15 +197,18 @@ def reference(repo):
             lines.append(" · ".join(links))
     if intro:
         lines.append(intro)
-    for title, (path, module, name, node) in zip(titles, items):
+    for title, (path, module, name, node, overloads) in zip(titles, items):
         member = "." in name
         lines.append(("####" if member else "###") + f" `{title}`")
         if not member:
             lines.append(f"[`from {module} import {name}`]({path}#L{node.lineno})")
-            # Keep signatures next to the import. The class block already
-            # includes its methods, so each declaration appears exactly once.
-            lines.append(f"```text\n{signature(node)}\n```")
-        doc = ast.get_docstring(node)
+        # A direct link to a method should show its signature without making
+        # the reader scroll back through the entire class.
+        code = "\n".join(ast.unparse(signature(n)) for n in (*overloads, node))
+        lines.append(f"```python\n{code}\n```")
+        doc = None if isinstance(node, ast.TypeAlias) else ast.get_docstring(node)
+        if not doc:
+            continue
 
         # Keep references readable in Python help, and link only unambiguous names.
         def link(match):
@@ -229,13 +224,31 @@ def reference(repo):
         )
     # Package metadata also renders on PyPI, where relative repository links break.
     base = f"https://github.com/ArchiveBox/{project}/blob/main/"
-    return (
+    markdown = (
         prose(
             "\n\n".join(lines),
             lambda text: re.sub(r"\]\((?=[\w.-]+/)", "](" + base, text),
         )
         + "\n"
     )
+    # Keep GitHub syntax highlighting and the repositories’ Markdown format
+    # checks in agreement. Isolate the formatter from project configuration.
+    return subprocess.run(
+        [
+            "ruff",
+            "format",
+            "--isolated",
+            "--line-length",
+            str(settings.get("tool", {}).get("ruff", {}).get("line-length", 88)),
+            "--stdin-filename",
+            "README.md",
+            "-",
+        ],
+        input=markdown,
+        text=True,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
 
 
 def main():
