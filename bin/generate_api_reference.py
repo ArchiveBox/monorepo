@@ -239,7 +239,9 @@ def reference(repo):
         )
         sig = signature(node)
         if sig:
-            lines.append(f"```python\n{sig}\n```" if "\n" in sig else f"`{sig}`")
+            # Signatures describe parameters. Only runnable examples should be
+            # parsed and reformatted as Python by the project’s Markdown formatter.
+            lines.append(f"```text\n{sig}\n```" if "\n" in sig else f"`{sig}`")
     # Package metadata also renders on PyPI, where relative repository links break.
     base = f"https://github.com/ArchiveBox/{project}/blob/main/"
     return (
