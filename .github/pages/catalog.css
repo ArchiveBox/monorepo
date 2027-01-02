@@ -105,13 +105,26 @@ main.manual table :is(th, td) { overflow-wrap: anywhere; }
 .breadcrumbs li + li::before { content: "/"; margin-right: 6px; color: var(--ab-fg-muted); }
 .breadcrumbs [aria-current] { color: var(--ab-fg-muted); }
 .plugin-main h3 { margin: 0; font-size: var(--ab-size-lg); line-height: 1.25; }
-#plugin-gallery > header { display: flex; align-items: center; gap: 16px; }
-#plugin-gallery > header .plugin-icon { position: static; flex: none; }
-#plugin-gallery > header h1 { margin: 0; overflow-wrap: anywhere; }
+#plugin-gallery > .plugin-body { padding: 0 0 16px; }
+.plugin-intro { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 12px; }
+.plugin-intro header { display: flex; align-items: center; gap: 16px; }
+.plugin-intro header .plugin-icon { position: static; flex: none; }
+.plugin-intro header h1 { margin: 0; overflow-wrap: anywhere; }
+.plugin-intro p { margin: 12px 0; }
+@media (min-width: 1025px) {
+    .plugin-intro { grid-template-columns: minmax(0, 1fr) min(42%, 460px); gap: 32px; }
+}
 .plugin-info-card > h2 { font: 600 var(--ab-size-sm) var(--ab-font-label); margin: 0 0 var(--ab-s-3); }
 .plugin-info-card > div + h2 { margin-top: var(--ab-s-4); }
+.plugin-intro .run-tabs { background: var(--ab-bg-elev); border-color: var(--ab-rule); }
 .run-tabs h2 { margin: 0; padding-inline: 12px; font-size: var(--ab-size-sm); line-height: 36px; }
-.run-tabs .run-tab-panel { padding: 9px 12px; line-height: 1.5; }
+.run-tabs .run-tab-panel {
+    padding: 8px 12px;
+    line-height: 1.35;
+    color: var(--ab-ink-2);
+    background: var(--ab-bg-sunken);
+    border-top: 1px solid var(--ab-rule);
+}
 .run-tabs .install-tabs { display: none; }
 .run-tabs .install-tabs[role=tablist] { display: flex; float: right; }
 .run-tabs .install-tabs[role=tablist] ~ .install-panel h2 span { display: none; }
@@ -124,7 +137,11 @@ main.manual table :is(th, td) { overflow-wrap: anywhere; }
     transition: none;
 }
 .run-tabs .install-tab:hover { background: var(--ab-bg-sunken); }
-.run-tabs .install-tab[aria-selected=true] { background: #111827; color: white; }
+.run-tabs .install-tab[aria-selected=true] {
+    background: var(--ab-bg-sunken);
+    color: var(--ab-fg);
+    box-shadow: inset 0 2px var(--ab-accent);
+}
 .run-tabs :focus-visible { outline: 2px solid #cf7797; outline-offset: -3px; }
 .plugin-enable-tip {
     display: flex;

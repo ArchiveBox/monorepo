@@ -962,7 +962,7 @@ class Site:
                 .plugin-info-card li+li{margin-top:.55em}
                 .plugin-info-card li code{display:block}
                 .plugin-info-card li a.abx-github{display:flex;align-items:baseline}
-                .plugin-body > p{max-width:80ch;line-height:1.55}
+                .plugin-body > p,.plugin-intro p{max-width:80ch;line-height:1.55}
                 .plugin-body .plugin-modal-description{font-size:1rem}
                 .plugin-body .run-tab-panel{white-space:pre-wrap;overflow-wrap:anywhere}
                 .config-table-wrap{overflow:auto}.config-table{min-width:540px}
@@ -982,11 +982,15 @@ class Site:
             body = card.cssselect(".plugin-body")[0]
             intro = body.cssselect(".plugin-modal-description")[0]
             intro.attrib.pop("hidden", None)
-            body.cssselect(".plugin-source")[0].attrib.pop("hidden", None)
-            article.append(E.header(deepcopy(card.cssselect(".plugin-icon")[0]), E.h1(title)))
+            links = body.cssselect(".plugin-source")[0]
+            links.attrib.pop("hidden", None)
+            heading = E.header(deepcopy(card.cssselect(".plugin-icon")[0]), E.h1(title))
             intro.set("id", "description")
             article.append(body)
             commands = body.cssselect(".run-tabs")[0]
+            # Keep the commands beside the introduction without narrowing the
+            # settings tip, gallery or configuration table below it.
+            body.insert(0, E.div({"class": "plugin-intro"}, E.div(heading, intro, links), commands))
             tabs = E.nav({"class": "install-tabs", "aria-label": "Run with"})
             commands.replace(commands.cssselect(".run-tabs-bar")[0], tabs)
             for tool, docs in (("archivebox", "/reference/cli/"), ("abx-dl", "/tools/abx-dl/")):
@@ -996,7 +1000,7 @@ class Site:
                 commands.append(
                     E.div(
                         {"class": "install-panel", "id": "run-" + tool, "aria-labelledby": tab.get("id")},
-                        E.h2(E.a(E.span(tool + " "), "CLI reference", href=HOME + docs)),
+                        E.h2(E.a(E.span(tool + " "), "CLI example", href=HOME + docs)),
                         command,
                     )
                 )
