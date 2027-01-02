@@ -9,6 +9,98 @@ from urllib.parse import unquote, urlsplit
 from lxml.builder import E
 from PIL import Image
 
+# Page headings often double as marketing copy. Use the topic for the tab
+# and search result without changing the heading, its anchor or the sidebar.
+TITLES = {
+    "/ar/apps/Android/": "Android - تطبيق أرشفة الويب",
+    "/ar/apps/Electron/": "تطبيق سطح المكتب لأنظمة Windows وLinux وMac",
+    "/ar/apps/iOS/": "iOS وmacOS لأجهزة iPhone وiPad وMac",
+    "/es/apps/Android/": "Android - Aplicación de archivo web",
+    "/es/apps/Electron/": "Aplicación de escritorio para Windows, Linux y Mac",
+    "/es/apps/iOS/": "iOS y macOS para iPhone, iPad y Mac",
+    "/fr/apps/Android/": "Android - Application d’archivage web",
+    "/fr/apps/Electron/": "Application de bureau pour Windows, Linux et Mac",
+    "/fr/apps/iOS/": "iOS et macOS pour iPhone, iPad et Mac",
+    "/ru/apps/Android/": "Android - Приложение для архивации сайтов",
+    "/ru/apps/Electron/": "Настольное приложение для Windows, Linux и Mac",
+    "/ru/apps/iOS/": "iOS и macOS для iPhone, iPad и Mac",
+    "/zh/apps/Android/": "Android 网页存档应用",
+    "/zh/apps/Electron/": "桌面应用 - Windows、Linux 和 Mac",
+    "/zh/apps/Extension/": "浏览器扩展",
+    "/zh/apps/iOS/": "iOS 和 macOS 应用 - iPhone、iPad 和 Mac",
+    "/apps/": "Apps and browser extensions",
+    "/apps/Android/": "Android app - Save web pages from your phone",
+    "/apps/Electron/": "Desktop app for Windows, Linux and Mac",
+    "/apps/iOS/": "iOS and macOS apps for iPhone, iPad and Mac",
+    "/apps/Windows/": "Windows app",
+    "/apps/Extension/": "Browser extension - Save tabs and bookmarks",
+    "/apps/Extension/privacy/": "Privacy policy for the browser extension",
+    "/apps/Android/screenshots/": "Android app screenshots",
+    "/apps/Electron/screenshots/": "Desktop app screenshots",
+    "/apps/iOS/screenshots/": "iOS and macOS app screenshots",
+    "/apps/Windows/screenshots/": "Windows app screenshots",
+    "/apps/Extension/screenshots/": "Browser extension screenshots",
+    "/agent/": "Agent - AI and chat bots for your web archive",
+    "/agent/mcp/": "MCP server",
+    "/agent/readme/": "Chat bot setup",
+    "/agent/skill/": "Skill for AI agents",
+    "/background/": "Background and motivation",
+    "/compare/": "Compare ArchiveBox with other web archiving tools",
+    "/configuration/": "Configuration options and plugins",
+    "/docs/": "Documentation - Installation, guides and API reference",
+    "/features/": "Features - Capture, search and export web pages",
+    "/guide/": "Guides to web archiving",
+    "/guide/cookies-and-sessions/": "Cookies and sessions - Set up a Chromium profile",
+    "/guide/install/": "Installation guide",
+    "/guide/docker/": "Docker setup guide",
+    "/guide/quickstart/": "Quickstart - Create your first web archive",
+    "/inputs-and-outputs/": "Inputs and outputs - Import sources and archive formats",
+    "/install/": "Install ArchiveBox",
+    "/install/apt/": "apt installation on Debian and Ubuntu",
+    "/install/brew/": "Homebrew installation",
+    "/install/docker/": "Docker Compose installation",
+    "/install/hosted/": "Cloud hosting",
+    "/install/pip/": "pip and uv installation",
+    "/layout-security/": "Disk layout, export and security",
+    "/live/": "Live demos",
+    "/plugins/": "Plugins - Web archiving tools and extractors",
+    "/reference/": "Reference - Commands, configuration and APIs",
+    "/reference/configuration/": "Configuration reference",
+    "/reference/web-ui/": "Web UI guide",
+    "/screenshots/": "Screenshots of the web interface",
+    "/tools/": "Tools for web archiving and development",
+    "/tools/abx-dl/": "abx-dl - Download web pages from the command line",
+    "/tools/abxbus/": "abxbus - Event bus documentation",
+    "/tools/abxpkg/": "abxpkg - Package manager CLI and Python API",
+    "/tools/abxpkg/providers/": "Package providers · abxpkg",
+    "/tools/archivebox-js/": "archivebox-js - Capture WACZ archives in the browser",
+    "/tools/archivebox-proxy/": "Proxy - Cache and share HTTP responses",
+    "/tools/archivebox-wacz-replay/": "WACZ and WARC viewer",
+    "/tools/githubusers/": "GitHub contribution dashboards",
+    "/tools/rclone/": "rclone",
+    "/tools/zfs/": "OpenZFS performance improvements",
+    "/use-cases/": "Use cases for web archiving",
+}
+
+
+def documentation_topic(title):
+    # The wiki and both Sphinx editions reuse the same headings.
+    title = title.removeprefix("ArchiveBox ").removeprefix("⚡ ")
+    if title.startswith("Setting up "):
+        return title.removeprefix("Setting up ") + " setup"
+    if title.startswith("v0.9.x:"):
+        return "Release notes for v0.9.x"
+    return {
+        "plugin URLs": "Plugin URLs",
+        "Archiving URLs from Google Sheets": "Google Sheets - Archive URLs from a spreadsheet",
+        "Archive pages when they change": "Change detection - Archive pages when they change",
+    }.get(title, title)
+
+
+def page_title(title):
+    return title if "ArchiveBox" in title else title + " | ArchiveBox"
+
+
 # Listings and short navigation paragraphs rarely describe the page itself.
 DESCRIPTIONS = {
     "/apps/": "Find ArchiveBox apps for Android, iOS, macOS, Windows, and Linux, plus browser extensions for saving tabs and bookmarks.",
@@ -127,6 +219,9 @@ def verify_metadata(doc, url):
         raise ValueError("Expected one main landmark and page heading on " + url)
     graph = json.loads(scripts[0])["@graph"]
     page, = [node for node in graph if node.get("@id") == url]
+    title = head.findtext("title")
+    if title.count("ArchiveBox") != 1 or page["name"] != title or head.xpath('meta[@property="og:title"]/@content') != [title]:
+        raise ValueError(f"Missing, repeated or inconsistent ArchiveBox title on {url}: {title}")
     for field in ("title", "description", "image", "image:alt"):
         values = head.xpath("meta[@property=$og or @name=$twitter]/@content", og="og:" + field, twitter="twitter:" + field)
         if len(values) != 2 or not values[0] or values[0] != values[1]:

@@ -26,7 +26,6 @@ def plugin_metadata(doc, path, home, graph):
         # navigation hierarchy and the plugin is the subject of the article.
         article = page
         article["@id"] = url + "#article"
-        article["headline"] = name
         article["mainEntityOfPage"] = {"@id": url}
         page = {"@type": "WebPage", "@id": url, "url": url, "name": article["name"], "mainEntity": {"@id": article["@id"]}}
         graph.append(page)
@@ -108,7 +107,7 @@ def resources(site, shell, links, source, date):
         prefix,
         source,
         date,
-        title="Plugin resources · ArchiveBox",
+        title="Plugin resources",
         description="Build ArchiveBox plugins with the plugin specification, hook lifecycle, runtime configuration, templates, and Django models.",
     )
 

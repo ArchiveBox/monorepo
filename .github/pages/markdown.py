@@ -151,7 +151,7 @@ def publish_markdown(output, pages, aliases, home, demo):
             if not text.strip():
                 raise ValueError("Empty Markdown for " + path)
             (directory / "index.md").write_text(text)
-            titles[path] = " ".join(doc.find("head/title").text.split()).removesuffix(" · ArchiveBox")
+            titles[path] = " ".join(doc.find("head/title").text.split()).removesuffix(" | ArchiveBox")
             # Keep different releases and translations out of the same context.
             if path == "/docs/" or not path.startswith("/docs/"):
                 full.write(f"{home}{path}\n\n{text}\n---\n\n")

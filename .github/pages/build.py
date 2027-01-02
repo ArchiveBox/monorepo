@@ -19,7 +19,7 @@ from html5lib.constants import adjustSVGAttributes
 from lxml import html
 from lxml.builder import E
 from markdown import AI_CATALOG, API_CATALOG, REST_API, SKILL, publish_markdown
-from metadata import DESCRIPTIONS, crosslink, social_image, verify_metadata
+from metadata import DESCRIPTIONS, TITLES, crosslink, documentation_topic, page_title, social_image, verify_metadata
 
 from sources import SITES
 from screenshots import captions, EXTENSION
@@ -61,7 +61,15 @@ README_LINKS = {
     "contributing-a-new-extractor": "/guide/development/#contributing-a-new-extractor",
 }
 INSTALL = {"compose": "docker", "uv": "pip", "brew": "brew", "apt": "apt", "hosting": "hosted"}
-SECTIONS = ("features", "use-cases", "install", "configuration", "inputs-and-outputs", "layout-security", "background")
+SECTIONS = {
+    "features": "Features",
+    "use-cases": "Use cases",
+    "install": "Get ArchiveBox",
+    "configuration": "Configuration",
+    "inputs-and-outputs": "Inputs and outputs",
+    "layout-security": "Layout & security",
+    "background": "Background",
+}
 BROWSERS = {
     "chrome": "chrome.google.com",
     "brave": "chrome.google.com",
@@ -133,6 +141,19 @@ def search_tool(form, description):
 def sphinx_page(doc, prefix, path):
     title = content(doc.find("head/title"))
     name, _, edition = title.partition(" — ")
+    # Preserve the edition, but put the module or topic before the common
+    # package name so different manual tabs remain distinguishable.
+    topic = documentation_topic(name.removeprefix("archivebox."))
+    if path == prefix:
+        topic = "Documentation"
+    elif path == prefix + "Home/":
+        topic = "Documentation home"
+    elif path == prefix + "README/":
+        topic = "README"
+    version = edition.removeprefix("ArchiveBox ").removesuffix(" documentation")
+    if path.startswith(prefix + "apidocs/archivebox/"):
+        topic = "Python package" if name == "archivebox" else topic + " · Python API"
+    title = f"{topic} · {version}"
     article = doc.cssselect('[itemprop="articleBody"]')[0]
     # Keep the versioned manuals on their own search indexes.
     for form in doc.xpath('//form[@id="rtd-search-form"]'):
@@ -155,7 +176,7 @@ def sphinx_page(doc, prefix, path):
         article.insert(0, E.h1(name))
         return title, f"Search the {edition} for setup instructions, configuration options, and Python API reference pages."
     if path == prefix + "README/":
-        return "ArchiveBox README — " + edition, f"Explore the {edition} for an overview of web archiving features, installation options, and the ArchiveBox project."
+        return title, f"Explore the {edition} for an overview of web archiving features, installation options, and the ArchiveBox project."
     if path == prefix + "genindex/":
         return title, f"Find classes, methods, functions, and settings by name in the alphabetical index of the {edition}."
     if path == prefix + "py-modindex/":
@@ -381,6 +402,7 @@ class Site:
             # a persistent heading while the app replaces its loading status.
             name = title.partition(" · ")[0]
             doc.find(".//main").insert(0, E.h1(name, style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"))
+            title = name.removeprefix("ArchiveBox for ").removeprefix("ArchiveBox Server on ") + " live demo"
             description = f"Try {name} in your browser with the interactive ArchiveBox Live demo."
         elif path.endswith("/screenshots/"):
             headings = [content(h) for h in doc.cssselect("main h2")[:5]]
@@ -389,6 +411,9 @@ class Site:
         elif path.startswith("/compare/") and description == title:
             description = f"{title}. Compare how each tool saves websites, organizes collections, and lets you search and export archived content."
         description = shorten(DESCRIPTIONS.get(dest, description))
+        if path.startswith(("/guide/", "/reference/")):
+            title = documentation_topic(title)
+        title = page_title(TITLES.get(dest, title))
         # The app menus share a single source, leaving each site's own CTA and local links in place.
         for menu in doc.cssselect("header .abx-apps"):
             menu.getparent().replace(menu, deepcopy(self.apps))
@@ -408,14 +433,7 @@ class Site:
             ("Community", "/community/"),
         ]
         if path == "/":
-            routes = [
-                ("Features", "/features/"),
-                ("Use cases", "/use-cases/"),
-                ("Configuration", "/configuration/"),
-                ("Inputs and outputs", "/inputs-and-outputs/"),
-                ("Layout & security", "/layout-security/"),
-                ("Background", "/background/"),
-            ] + routes
+            routes = [(label, f"/{slug}/") for slug, label in SECTIONS.items() if slug != "install"] + routes
         if path == "/apps/Extension/":
             routes = [(browser.title(), path + browser + "/") for browser in (*BROWSERS, "features", "privacy")] + routes
         if path == "/agent/":
@@ -754,9 +772,7 @@ class Site:
                 main.append(part)
                 path = "/" + name + "/"
                 heading = part.cssselect("h2")[0]
-                label = content(heading)
-                if name == "install":
-                    label = content(part.cssselect(".eyebrow")[0])
+                label = content(part.cssselect(".eyebrow")[0]) if name == "install" else LABELS[lang][SECTIONS[name]]
                 if method:
                     path += INSTALL[method] + "/"
                     for panel in part.cssselect(".install-panel"):
@@ -775,7 +791,7 @@ class Site:
                     if method == "uv":
                         part.get_element_by_id("install-pip").set("open", "")
                         heading.text = "pip"
-                    label += " · " + content(heading)
+                    label = content(heading) + " · " + label
                     for anchor in part.cssselect(".install-tab"):
                         key = anchor.get("id").removeprefix("install-tab-")
                         anchor.set(
@@ -792,7 +808,7 @@ class Site:
                     path,
                     source,
                     date,
-                    title=label if "ArchiveBox" in label else label + " · ArchiveBox",
+                    title=label,
                     description=(label + ". " if method else "") + describe(part.cssselect(".install-panel")[0] if method else part, content(heading)),
                     language=lang,
                     article=True,
@@ -809,7 +825,8 @@ class Site:
             for child in list(main):
                 main.remove(child)
             heading = doc.get_element_by_id("archivebox-browser-extension")
-            title = content(heading) + " · " + (labels["Features"] if slug == "features" else slug.title())
+            subject = labels["Features"] if slug == "features" else slug.title()
+            title = content(heading) + " · " + subject
             main.append(E.h1(title))
             detail.find("head").append(
                 E.style("""
@@ -853,7 +870,7 @@ class Site:
                 prefix + slug + "/",
                 source,
                 date,
-                title=title,
+                title=subject + " · " + content(heading).removeprefix("🗃 "),
                 description=title + ". " + meta(doc, "description"),
                 language=lang,
                 article=True,
@@ -987,7 +1004,13 @@ class Site:
                     code.getparent().getparent().set("id", key)
                     self.keys.setdefault(key, []).append(card.get("id"))
             images = body.cssselect(".plugin-screenshots img[src]")
-            contributions(card, body, self.plugin_root, self.plugin_revision, self.plugins[card.get("id")])
+            manifest = self.plugins[card.get("id")]
+            contributions(card, body, self.plugin_root, self.plugin_revision, manifest)
+            # Additional lines can contain service disclosures. Keep them on
+            # the page, and use only the plugin's opening line in compact tabs.
+            summary = manifest["description"].splitlines()[0].strip()
+            if not summary.endswith("..."):
+                summary = summary.removesuffix(".")
             for panel in body.cssselect(".plugin-info-card"):
                 panel.tag = "section"
                 for heading in panel.xpath("./span"):
@@ -997,8 +1020,8 @@ class Site:
                 path,
                 source,
                 date,
-                title=title + " · ArchiveBox Plugins",
-                description=content(intro) if content(intro) != title else f"Explore the {title} plugin for ArchiveBox, including its configuration options, source code, and commands for abx-dl.",
+                title=f"{title} ArchiveBox Plugin - {summary}",
+                description=content(intro),
                 image=images[0].get("src") if images else None,
                 article=True,
             )
@@ -1085,10 +1108,17 @@ class Site:
                 continue
             if prefix == "/" and path not in ("/", "/screenshots/"):
                 continue
-            if (prefix == "/live/" and relative in ("runtime/", "server/")) or (prefix == "/tools/abxpkg/" and relative == "vm/"):
+            if path in ("/live/runtime/", "/live/server/"):
                 shutil.copyfile(page, target / relative / "index.html")
                 continue
             doc = parse(page)
+            if path == "/tools/abxpkg/vm/":
+                # The embedded terminal needs its own minimal shell, even when
+                # opened directly in a tab. Only update its document title.
+                heading = doc.find("head/title")
+                heading.text = page_title(heading.text)
+                (target / relative / "index.html").write_bytes(html.tostring(doc, doctype="<!doctype html>", encoding="utf-8"))
+                continue
             if relative == "screenshots/":
                 captions(doc, target, prefix)
                 if prefix == "/":
@@ -1115,7 +1145,6 @@ class Site:
                 self.plugin_pages(doc, src + "/", date)
                 self.write(
                     doc, path, src + "/", date,
-                    title="ArchiveBox Plugins · Web archiving tools and extractors",
                     description="Browse ArchiveBox plugins for saving web pages, videos, screenshots, and metadata. Explore examples, dependencies, and settings for ArchiveBox and abx-dl.",
                 )
                 continue
@@ -1182,6 +1211,9 @@ class Site:
                 name = path.split("/")[2]
                 folder = self.plugin_root / name
                 manifest = self.plugins[name]
+                summary = manifest["description"].splitlines()[0].strip().rstrip(".")
+                if page["name"].rstrip(".") != f"{manifest['title']} ArchiveBox Plugin - {summary}":
+                    raise ValueError(f"Incorrect plugin title on {path}")
                 expected_files = {url for url, _ in self.captures[name].values()}
                 actual = doc.xpath('//*[@id="screenshots"]//img[@alt]/@src')
                 if set(actual) != expected_files or len(actual) != len(expected_files):
@@ -1344,7 +1376,7 @@ class Site:
                 alias /= "index.html"
             alias.parent.mkdir(parents=True, exist_ok=True)
             alias.write_text(
-                f'<!doctype html><html lang="{lang}"><head><title>{title}</title>'
+                f'<!doctype html><html lang="{lang}"><head><title>{page_title(title)}</title>'
                 f'<link rel="canonical" href="{HOME + target}"><meta name="robots" content="noindex, follow">'
                 f'<script>location.replace("{target}"+location.search+(location.hash||"{default_hash}"))</script>'
                 f'<noscript><meta http-equiv="refresh" content="0;url={target + default_hash}"></noscript>'

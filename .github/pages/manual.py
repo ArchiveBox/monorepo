@@ -471,7 +471,7 @@ def documents(site, args):
             path,
             HOME + "/",
             modified,
-            title=title if "ArchiveBox" in title else title + " · ArchiveBox",
+            title=title,
             article=True,
             description=description,
         )
@@ -732,5 +732,5 @@ def documents(site, args):
         for path in sorted(site.pages):
             if re.fullmatch("/" + group + "/[^/]+/", path):
                 page = html.fromstring((site.output / path.strip("/") / "index.html").read_text())
-                links.append(E.li(E.a(page.find(".//title").text.split(" · ")[0], href=path)))
+                links.append(E.li(E.a(page.find(".//title").text.removesuffix(" | ArchiveBox").split(" · ")[0], href=path)))
         write("/" + group + "/", E.article(links), wiki_date, "https://github.com/ArchiveBox/ArchiveBox/wiki", title)
