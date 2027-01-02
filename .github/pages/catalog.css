@@ -110,7 +110,39 @@ main.manual table :is(th, td) { overflow-wrap: anywhere; }
 #plugin-gallery > header h1 { margin: 0; overflow-wrap: anywhere; }
 .plugin-info-card > h2 { font: 600 var(--ab-size-sm) var(--ab-font-label); margin: 0 0 var(--ab-s-3); }
 .plugin-info-card > div + h2 { margin-top: var(--ab-s-4); }
-.run-tabs h2 { font-size: var(--ab-size-lg); margin: var(--ab-s-4); }
+.run-tabs h2 { margin: 0; padding-inline: 12px; font-size: var(--ab-size-sm); line-height: 36px; }
+.run-tabs .run-tab-panel { padding: 9px 12px; line-height: 1.5; }
+.run-tabs .install-tabs { display: none; }
+.run-tabs .install-tabs[role=tablist] { display: flex; float: right; }
+.run-tabs .install-tabs[role=tablist] ~ .install-panel h2 span { display: none; }
+.run-tabs .install-tab {
+    padding-inline: 12px;
+    font: 600 13px/36px var(--ab-font-mono);
+    color: var(--ab-fg-muted);
+    text-decoration: none;
+    border-left: 1px solid var(--ab-rule);
+    transition: none;
+}
+.run-tabs .install-tab:hover { background: var(--ab-bg-sunken); }
+.run-tabs .install-tab[aria-selected=true] { background: #111827; color: white; }
+.run-tabs :focus-visible { outline: 2px solid #cf7797; outline-offset: -3px; }
+.plugin-enable-tip {
+    display: flex;
+    align-items: center;
+    gap: var(--ab-s-4);
+    padding: var(--ab-s-3) var(--ab-s-4);
+    color: var(--ab-fg-muted);
+    font-size: var(--ab-size-sm);
+}
+.plugin-enable-tip strong { color: var(--ab-fg); }
+.plugin-enable-tip span { display: flex; align-items: center; gap: 8px; flex: none; }
+.plugin-enable-tip span::before { content: "→"; }
+.plugin-enable-tip img:first-child { order: -1; }
+.plugin-enable-tip img { border-radius: 16px; }
+@media (max-width: 380px) {
+    .run-tabs .install-tab { padding-inline: 7px; font-size: 12px; }
+    .plugin-enable-tip { flex-direction: column; align-items: start; gap: 8px; }
+}
 .config-table tbody th {
     text-align: left;
     font: inherit;

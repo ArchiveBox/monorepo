@@ -915,7 +915,7 @@ class Site:
         header.cssselect('a[href$="#browser"]')[0].text = "Plugins"
         header.cssselect('a[href$="#resources"]')[0].set("href", "./resources/")
         header.cssselect(".abx-cta")[0].set("href", "#plugin-search")
-        for asset in ("catalog.js", "catalog.css"):
+        for asset in ("catalog.js", "catalog.css", "plugin-off.png", "plugin-on.png"):
             shutil.copyfile(HERE / asset, self.output / "plugins" / asset)
         doc.find("head").append(E.link(rel="stylesheet", href="./catalog.css"))
         doc.find("body").append(E.script(src="./catalog.js", defer=""))
@@ -940,6 +940,9 @@ class Site:
         ):
             node.drop_tree()
         resources(self, shell, links, source, date)
+        # Reuse Quickstart's keyboard navigation and fragment handling. Both
+        # commands remain readable without JavaScript and in the Markdown export.
+        shell.find("body").append(E.script(src=HOME + "/install.js", defer=""))
         gallery = shell.get_element_by_id("plugin-gallery")
         gallery.clear()
         gallery.tag = "article"
@@ -962,8 +965,8 @@ class Site:
                 .plugin-body > p{max-width:80ch;line-height:1.55}
                 .plugin-body .plugin-modal-description{font-size:1rem}
                 .plugin-body .run-tab-panel{white-space:pre-wrap;overflow-wrap:anywhere}
-                .config-table-wrap{overflow:auto}.config-table{min-width:540px}.run-tabs h3{padding:10px 14px;font-size:16px}
-                .plugin-body :target{background:#fff1d4}"""
+                .config-table-wrap{overflow:auto}.config-table{min-width:540px}
+                .plugin-body :target:not(.install-panel){background:#fff1d4}"""
             )
         )
         self.captures = screenshots(self.plugin_root, self.plugins, self.output)
@@ -983,15 +986,39 @@ class Site:
             article.append(E.header(deepcopy(card.cssselect(".plugin-icon")[0]), E.h1(title)))
             intro.set("id", "description")
             article.append(body)
-            # The list lazily opens a dialog. A standalone page must work before
-            # any JS executes, including both commands and all key fragments.
-            for bar in body.cssselect(".run-tabs-bar"):
-                for button in bar.cssselect("button"):
-                    panel = body.cssselect('[data-run-panel="' + button.get("data-run-tab") + '"]')[0]
-                    tool = button.get("data-run-tab")
-                    usage = {"abx-dl": "/tools/abx-dl/", "archivebox": "/reference/cli/"}
-                    panel.addprevious(E.h2(content(button).removesuffix(tool), E.a(tool, href=HOME + usage[tool])))
-                bar.drop_tree()
+            commands = body.cssselect(".run-tabs")[0]
+            tabs = E.nav({"class": "install-tabs", "aria-label": "Run with"})
+            commands.replace(commands.cssselect(".run-tabs-bar")[0], tabs)
+            for tool, docs in (("archivebox", "/reference/cli/"), ("abx-dl", "/tools/abx-dl/")):
+                command = commands.cssselect(f'[data-run-panel="{tool}"]')[0]
+                tab = E.a(tool, {"class": "install-tab", "id": "tab-" + tool, "href": "#run-" + tool})
+                tabs.append(tab)
+                commands.append(
+                    E.div(
+                        {"class": "install-panel", "id": "run-" + tool, "aria-labelledby": tab.get("id")},
+                        E.h2(E.a(E.span(tool + " "), "CLI reference", href=HOME + docs)),
+                        command,
+                    )
+                )
+            manifest = self.plugins[card.get("id")]
+            # Other *_ENABLED switches can control individual features. Only
+            # the plugin's own switch determines whether it needs an opt-in.
+            key = card.get("id").upper() + "_ENABLED"
+            if manifest.get("properties", {}).get(key, {}).get("default") is False:
+                body.cssselect(".plugin-info-grid")[0].addprevious(
+                    E.aside(
+                        {"class": "ab-card plugin-enable-tip"},
+                        E.span(
+                            {"aria-hidden": "true"},
+                            E.img(src="./plugin-off.png", alt="", width="39", height="24"),
+                            E.img(src="./plugin-on.png", alt="", width="39", height="24"),
+                        ),
+                        E.div(
+                            E.strong("Off by default"),
+                            E.div("Turn on ", E.a(title, href="#" + key), " in ArchiveBox settings before using it."),
+                        ),
+                    )
+                )
             render_screenshots(body, self.captures[card.get("id")], title, self.output / path.strip("/"))
             for table in body.cssselect(".config-table"):
                 table.set("id", "configuration")
@@ -1004,7 +1031,6 @@ class Site:
                     code.getparent().getparent().set("id", key)
                     self.keys.setdefault(key, []).append(card.get("id"))
             images = body.cssselect(".plugin-screenshots img[src]")
-            manifest = self.plugins[card.get("id")]
             contributions(card, body, self.plugin_root, self.plugin_revision, manifest)
             # Additional lines can contain service disclosures. Keep them on
             # the page, and use only the plugin's opening line in compact tabs.
@@ -1214,6 +1240,15 @@ class Site:
                 summary = manifest["description"].splitlines()[0].strip().rstrip(".")
                 if page["name"].rstrip(".") != f"{manifest['title']} ArchiveBox Plugin - {summary}":
                     raise ValueError(f"Incorrect plugin title on {path}")
+                tabs = doc.cssselect(".run-tabs .install-tab")
+                panels = doc.cssselect(".run-tabs .install-panel")
+                if len(tabs) != 2 or [tab.get("href") for tab in tabs] != ["#" + panel.get("id") for panel in panels]:
+                    raise ValueError(f"Missing command tab or example on {path}")
+                key = name.upper() + "_ENABLED"
+                off = doc.cssselect(f"tr#{key} .cfg-default .cfg-bool-false")
+                links_to_settings = [a.get("href") for a in doc.cssselect(".plugin-enable-tip a")]
+                if links_to_settings != (["#" + key] if off else []):
+                    raise ValueError(f"Enable tip disagrees with the configuration table on {path}")
                 expected_files = {url for url, _ in self.captures[name].values()}
                 actual = doc.xpath('//*[@id="screenshots"]//img[@alt]/@src')
                 if set(actual) != expected_files or len(actual) != len(expected_files):
