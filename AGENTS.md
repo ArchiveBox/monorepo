@@ -1,3 +1,23 @@
+<!-- When changing shared rules, update their verbatim copies in these guides.
+
+Shared Standards
+https://github.com/ArchiveBox/ArchiveBox/blob/dev/AGENTS.md
+https://github.com/ArchiveBox/abx-plugins/blob/main/AGENTS.md
+https://github.com/ArchiveBox/abx-dl/blob/main/AGENTS.md
+https://github.com/ArchiveBox/abxpkg/blob/main/AGENTS.md
+https://github.com/ArchiveBox/abxbus/blob/main/AGENTS.md
+https://github.com/ArchiveBox/debian-archivebox/blob/main/AGENTS.md
+https://github.com/ArchiveBox/homebrew-archivebox/blob/main/AGENTS.md
+
+Code Review Rules (the same nine rules in each guide)
+https://github.com/ArchiveBox/android-archivebox/blob/main/AGENTS.md
+https://github.com/ArchiveBox/archivebox-browser-extension/blob/main/AGENTS.md
+https://github.com/ArchiveBox/archivebox-windows/blob/main/AGENTS.md
+https://github.com/ArchiveBox/browser-session-autohealer/blob/main/AGENTS.md
+https://github.com/ArchiveBox/electron-archivebox/blob/main/AGENTS.md
+https://github.com/ArchiveBox/ios-archivebox/blob/main/AGENTS.md
+https://github.com/ArchiveBox/production-archivebox/blob/main/AGENTS.md
+-->
 # Workspace Agent Guide
 
 This workspace contains the ArchiveBox development repos. Keep `archivebox` on `dev`; keep every other repo on `main`.
